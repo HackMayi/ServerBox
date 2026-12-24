@@ -124,6 +124,12 @@ test("备份工作区编译、确认和单次双参数事件", async (t) => {
     state.visibleServers.map((s) => s.ID),
     ["target"],
   );
+  assert.equal(state.exportGroups[0].selected, 1);
+  state.toggleExportGroup(state.exportGroups[0], true);
+  assert.deepEqual([...state.selectedIDs].sort(), ["jump", "other", "target"]);
+  state.toggleExportGroup(state.exportGroups[0], false);
+  assert.deepEqual(state.selectedIDs, []);
+  state.selectedIDs = ["target"];
   state.phrase = "test phrase 123";
   state.transferFile();
   await settle();

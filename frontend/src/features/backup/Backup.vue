@@ -104,6 +104,31 @@ const visibleServers = computed(() =>
       .includes(exportQuery.value.trim().toLowerCase()),
   ),
 );
+const exportGroups = computed(() => {
+  const groups = new Map();
+  for (const server of props.servers) {
+    const name = server.Group || "默认分组";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(server);
+  }
+  const visible = new Set(visibleServers.value.map((s) => s.ID));
+  return [...groups]
+    .map(([name, servers]) => ({
+      name,
+      servers,
+      visible: servers.filter((s) => visible.has(s.ID)),
+      selected: servers.filter((s) => selectedIDs.value.includes(s.ID)).length,
+    }))
+    .filter((group) => group.visible.length);
+});
+function toggleExportGroup(group, checked) {
+  const ids = new Set(selectedIDs.value);
+  for (const server of group.servers) {
+    if (checked) ids.add(server.ID);
+    else ids.delete(server.ID);
+  }
+  selectedIDs.value = [...ids];
+}
 const exportCommands = computed(() =>
   includeCommands.value ? [...props.commands] : [],
 );
@@ -272,26 +297,51 @@ function localTime(name) {
               </button>
             </div>
             <div class="export-list">
-              <label
-                v-for="s in visibleServers"
-                :key="s.ID"
-                :class="{ picked: selectedIDs.includes(s.ID) }"
+              <div
+                v-for="group in exportGroups"
+                :key="group.name"
+                class="export-group"
               >
-                <input
-                  v-model="selectedIDs"
-                  type="checkbox"
-                  :value="s.ID"
-                  :disabled="busy"
-                />
-                <span
-                  ><strong>{{ s.Name }}</strong
-                  ><small
-                    >{{ s.Group || "默认分组" }} · {{ s.User }}@{{ s.Host }}:{{
-                      s.Port
-                    }}</small
-                  ></span
+                <label
+                  class="export-group-heading"
+                  :title="`选择或取消整个分组（${group.servers.length} 台，包含搜索隐藏的服务器）`"
                 >
-              </label>
+                  <input
+                    type="checkbox"
+                    :checked="group.selected === group.servers.length"
+                    :indeterminate="
+                      group.selected > 0 &&
+                      group.selected < group.servers.length
+                    "
+                    :disabled="busy"
+                    @change="toggleExportGroup(group, $event.target.checked)"
+                  />
+                  <strong>{{ group.name }}</strong>
+                  <small
+                    >{{ group.selected }} / {{ group.servers.length }} 台</small
+                  >
+                </label>
+                <label
+                  v-for="s in group.visible"
+                  :key="s.ID"
+                  :class="{ picked: selectedIDs.includes(s.ID) }"
+                >
+                  <input
+                    v-model="selectedIDs"
+                    type="checkbox"
+                    :value="s.ID"
+                    :disabled="busy"
+                  />
+                  <span
+                    ><strong>{{ s.Name }}</strong
+                    ><small
+                      >{{ s.Group || "默认分组" }} · {{ s.User }}@{{
+                        s.Host
+                      }}:{{ s.Port }}</small
+                    ></span
+                  >
+                </label>
+              </div>
               <div v-if="!visibleServers.length" class="sub">
                 没有匹配的服务器
               </div>
@@ -517,6 +567,21 @@ function localTime(name) {
   padding: 10px;
   border-radius: 5px;
   color: var(--text);
+}
+.export-group + .export-group {
+  border-top: var(--border);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.export-list .export-group-heading {
+  background: var(--raised);
+  gap: 10px;
+}
+.export-group-heading strong {
+  flex: 1;
+}
+.export-group > label:not(.export-group-heading) {
+  padding-left: 24px;
 }
 .export-list label:hover {
   background: var(--hover);
