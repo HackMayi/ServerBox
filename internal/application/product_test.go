@@ -47,6 +47,54 @@ func TestProductURLAndBounds(t *testing.T) {
 		t.Fatal("redirect escaped allowlist")
 	}
 }
+func TestProductInternalChannel(t *testing.T) {
+	channel, source := ProductChannel, ProductUpdateURL
+	t.Cleanup(func() { ProductChannel, ProductUpdateURL = channel, source })
+	ProductChannel, ProductUpdateURL = "internal", "https://updates.example.test:8443/serverbox/latest.json"
+	base := "https://updates.example.test:8443/serverbox/releases/1.9.3/"
+	name := "ServerBox-v1.9.3-windows-x64.zip"
+	r := productRelease{Channel: "internal", Tag: "v1.9.3", Assets: []productAsset{{name, base + name, 12}, {name + ".sha256", base + name + ".sha256", 100}}}
+	if _, _, err := productAssets(r); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{ProductUpdateURL, base + name} {
+		if err := productURL(raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, raw := range []string{productLatest, "http://updates.example.test:8443/serverbox/latest.json", "https://updates.example.test/serverbox/latest.json", base + "../other/file", base + name + "?x=1", "https://updates.example.test:8443/other/releases/1.9.3/file"} {
+		if productURL(raw) == nil {
+			t.Fatalf("accepted foreign URL %s", raw)
+		}
+		if productClient().CheckRedirect(&http.Request{URL: mustProductURL(t, raw)}, nil) == nil {
+			t.Fatalf("accepted redirect %s", raw)
+		}
+	}
+	r.Channel = "github"
+	if _, _, err := productAssets(r); err == nil {
+		t.Fatal("accepted other channel")
+	}
+	r.Channel = "internal"
+	r.Assets[0].URL = "https://github.com/HackMayi/ServerBox/releases/download/v1.9.3/" + name
+	if _, _, err := productAssets(r); err == nil {
+		t.Fatal("accepted GitHub asset in internal channel")
+	}
+	for _, invalid := range []string{"", "http://updates.example.test/latest.json", "https://updates.example.test/../latest.json", "https://user@updates.example.test/latest.json", "https://updates.example.test/latest.json?token=1"} {
+		ProductUpdateURL = invalid
+		if _, err := productUpdateSource(); err == nil {
+			t.Fatalf("accepted source %s", invalid)
+		}
+	}
+	ProductChannel, ProductUpdateURL = "github", "https://updates.example.test/latest.json"
+	if _, err := productUpdateSource(); err == nil {
+		t.Fatal("GitHub source overridden")
+	}
+	ProductChannel = "unknown"
+	if _, err := productUpdateSource(); err == nil {
+		t.Fatal("unknown channel accepted")
+	}
+}
+
 func TestProductVersionsAndAssets(t *testing.T) {
 	for _, pair := range [][2]string{{"v1.8.1", "1.8.0"}, {"2.0.0", "1.99.99"}} {
 		if !productNewer(pair[0], pair[1]) {

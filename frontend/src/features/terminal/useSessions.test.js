@@ -31,6 +31,7 @@ function setup(t) {
     lastSeen: ref({}),
     recent: ref([]),
     autoRetry: ref(true),
+    confirmSessionClose: ref(true),
   };
   const panes = {};
   const handlers = {
@@ -72,6 +73,7 @@ function setup(t) {
         lastSeen: refs.lastSeen,
         recent: refs.recent,
         autoRetry: refs.autoRetry,
+        confirmSessionClose: refs.confirmSessionClose,
       },
       pending: refs.pending,
       clock: refs.clock,
@@ -240,6 +242,33 @@ test("主动关闭递归移除子容器并清除重试和稳定连接计时器",
   assert.equal(connected.attempt, 2);
   assert.equal(s.selected.value, "");
   assert.deepEqual(s.slots.value, []);
+});
+
+test("关闭确认可切换，禁用时直接关闭在线主机及子容器", (t) => {
+  const s = setup(t);
+  s.confirmSessionClose.value = false;
+  s.launch(server, "");
+  const connected = s.tabs.value[0];
+  s.sessionStatus(connected, sessionText("connected"));
+  s.tabs.value.push({
+    id: "child",
+    parent: connected.id,
+    container: "container",
+    state: sessionText("connected"),
+  });
+  s.requestClose(connected);
+  assert.deepEqual(s.tabs.value, []);
+  assert.equal(s.show.mock.callCount(), 0);
+  assert.equal(s.pending.value, undefined);
+
+  s.confirmSessionClose.value = true;
+  s.launch(server, "");
+  const next = s.tabs.value[0];
+  s.sessionStatus(next, sessionText("connected"));
+  s.requestClose(next);
+  assert.equal(s.tabs.value.length, 1);
+  assert.equal(s.pending.value, next);
+  assert.deepEqual(s.show.mock.calls[0].arguments, ["close"]);
 });
 
 test("scope 停止清除所有计时器，忽略迟到状态与排队的界面回调", async (t) => {

@@ -46,6 +46,7 @@ export const useSettingsStore = defineStore("settings", () => {
   const recent = preference("recent", [], strings);
   const autoRetry = preference("retry", true, boolean);
   const autoCopy = preference("autoCopy", false, boolean);
+  const confirmSessionClose = preference("confirmSessionClose", true, boolean);
   const leftSize = preference("leftSize", 264, number);
   const rightSize = preference("rightSize", 260, number);
   const fileSize = preference("fileSize", 260, number);
@@ -56,6 +57,7 @@ export const useSettingsStore = defineStore("settings", () => {
     recent,
     autoRetry,
     autoCopy,
+    confirmSessionClose,
     leftSize,
     rightSize,
     fileSize,

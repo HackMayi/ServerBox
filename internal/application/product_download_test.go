@@ -78,6 +78,37 @@ func TestProductDownloadOffline(t *testing.T) {
 		})
 	}
 }
+func TestProductInternalDownloadOffline(t *testing.T) {
+	channel, source := ProductChannel, ProductUpdateURL
+	t.Cleanup(func() { ProductChannel, ProductUpdateURL = channel, source })
+	ProductChannel, ProductUpdateURL = "internal", "https://updates.example.test/serverbox/latest.json"
+	data := productTestZIP(t, "ServerBox.exe", "ServerBox-setup.exe")
+	name := "ServerBox-v1.9.3-windows-x64.zip"
+	base := "https://updates.example.test/serverbox/releases/1.9.3/"
+	asset := productAsset{name, base + name, int64(len(data))}
+	sum := productAsset{name + ".sha256", base + name + ".sha256", 100}
+	client := &http.Client{Transport: productRoundTrip(func(r *http.Request) (*http.Response, error) {
+		var body []byte
+		switch r.URL.String() {
+		case asset.URL:
+			body = data
+		case sum.URL:
+			body = fmt.Appendf(nil, "%x  %s\n", sha256.Sum256(data), name)
+		default:
+			t.Fatalf("unexpected request: %s", r.URL)
+		}
+		return &http.Response{StatusCode: 200, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})}
+	a := New(t.TempDir())
+	result, err := a.downloadProductRelease(context.Background(), client, asset, sum)
+	if err != nil || result.Installer == "" || result.ManualInstall {
+		t.Fatal(result, err)
+	}
+	if _, err := os.Stat(result.Archive); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestProductActiveSSHBlocksUpdateAction(t *testing.T) {
 	a := New(t.TempDir())
 	if err := a.InstallProductUpdate(false); err == nil {

@@ -12,7 +12,7 @@ import {
 export function useSessions({
   sessions: { tabs, selected, panes },
   workspace: { mode, layout, slots, layouts },
-  settings: { lastSeen, recent, autoRetry },
+  settings: { lastSeen, recent, autoRetry, confirmSessionClose },
   pending,
   clock,
   handlers: { show, navigate, containerTerminal, unlock, notify },
@@ -74,7 +74,7 @@ export function useSessions({
     });
   }
   function requestClose(t) {
-    if (isConnected(t.state)) {
+    if (isConnected(t.state) && confirmSessionClose.value) {
       pending.value = t;
       show("close");
     } else close(t.id);

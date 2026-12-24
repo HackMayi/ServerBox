@@ -6,7 +6,7 @@ import { buildInstaller } from "./installer.mjs";
 test("installer refuses invalid versions before invoking a compiler", () => {
   assert.throws(
     () => buildInstaller("../bad", "missing.exe"),
-    /Invalid installer version|requires Windows/,
+    /Invalid release version|requires Windows/,
   );
 });
 test("missing ISCC reports an actionable error without running an installer", () => {
@@ -28,6 +28,10 @@ test("installer is per-user and preserves profile data", () => {
     new URL("./installer.iss", import.meta.url),
     "utf8",
   );
+  assert.ok(source.includes("AppId={{314773F3-41B1-42ED-96BF-C5841D8A1840}"));
+  assert.ok(
+    source.includes("DefaultDirName={localappdata}\\Programs\\ServerBox"),
+  );
   assert.match(source, /PrivilegesRequired=lowest/);
   assert.match(source, /DefaultDirName=\{localappdata\}/);
   assert.match(source, /\{userprograms\}/);
@@ -41,6 +45,8 @@ test("release workflow requests installer and uploads exact current-version arti
   );
   assert.match(source, /choco install innosetup/);
   assert.match(source, /build\.mjs --release --installer/);
-  assert.match(source, /\$prefix-setup\.exe/);
+  assert.match(source, /build\.mjs --release --installer --channel=github/);
+  assert.match(source, /npm run publish:github/);
+  assert.match(source, /npm run test:scripts/);
   assert.doesNotMatch(source, /Get-ChildItem bin/);
 });

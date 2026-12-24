@@ -25,18 +25,13 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      - run: node --test scripts/installer.test.mjs
+      - run: npm run test:scripts
       - run: go vet ./...
       - name: Install Inno Setup compiler
         run: choco install innosetup --no-progress --yes
-      - run: node scripts/build.mjs --release --installer
+      - run: node scripts/build.mjs --release --installer --channel=github
       - name: Publish assets
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $prefix = "ServerBox-v$version-windows-x64"
-          $assets = @("bin/$prefix.zip", "bin/$prefix.zip.sha256", "bin/$prefix-setup.exe", "bin/$prefix-setup.exe.sha256")
-          foreach ($asset in $assets) { if (!(Test-Path -LiteralPath $asset)) { throw "Missing release asset: $asset" } }
-          gh release create $env:GITHUB_REF_NAME @assets --verify-tag --title "ServerBox $env:GITHUB_REF_NAME" --generate-notes
+        run: npm run publish:github

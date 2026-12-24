@@ -14,6 +14,7 @@ const {
   form,
   input,
   pending,
+  skipCloseConfirmation,
   testing,
   command,
   commands,
@@ -76,6 +77,12 @@ const {
                 : `关闭 ${pending.server.Name} 的 SSH 连接？关联的容器终端和隧道也会断开。`
           }}
         </p>
+        <label v-if="page === 'close'" class="check"
+          ><input
+            type="checkbox"
+            v-model="skipCloseConfirmation"
+          />下次直接关闭，不再确认</label
+        >
         <button class="danger">确认</button></template
       >
     </form>

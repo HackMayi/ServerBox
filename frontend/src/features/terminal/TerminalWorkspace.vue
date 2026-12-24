@@ -159,12 +159,17 @@ const {
             @status="(s) => sessionStatus(t, s)"
             @unlock="unlock(t.server, t.id)"
           />
-          <div v-if="sessionCode(t.state) !== 'connected'" class="notice">
-            {{ t.state
-            }}<button
-              v-if="sessionCode(t.state) !== 'connecting'"
-              @click="retry(t)"
-            >
+          <div
+            v-if="sessionCode(t.state) === 'connecting'"
+            class="terminal-loading"
+            role="status"
+            aria-live="polite"
+          >
+            <span class="terminal-loading-spinner" aria-hidden="true" />
+            <span>{{ t.state }}</span>
+          </div>
+          <div v-else-if="sessionCode(t.state) !== 'connected'" class="notice">
+            {{ t.state }}<button @click="retry(t)">
               <RotateCw />重新连接</button
             ><button
               v-if="isInterrupted(t.state)"

@@ -31,6 +31,7 @@ type productAsset struct {
 	Size int64  `json:"size"`
 }
 type productRelease struct {
+	Channel    string         `json:"channel,omitempty"`
 	Tag        string         `json:"tag_name"`
 	Draft      bool           `json:"draft"`
 	Prerelease bool           `json:"prerelease"`
@@ -51,6 +52,12 @@ type ProductDownload struct {
 }
 
 func productURL(raw string) error {
+	if _, err := productUpdateSource(); err != nil {
+		return err
+	}
+	if ProductChannel == "internal" {
+		return productInternalURL(raw)
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Fragment != "" || strings.ContainsAny(raw, "\\\r\n") {
 		return errors.New("更新地址必须使用官方 HTTPS 主机")
@@ -88,12 +95,19 @@ func productRead(ctx context.Context, client *http.Client, raw string, limit int
 	}
 	req.Header.Set("User-Agent", "ServerBox/"+ProductVersion)
 	req.Header.Set("Accept", "application/octet-stream")
+	source, _ := productUpdateSource()
+	if raw == source {
+		req.Header.Set("Cache-Control", "no-cache")
+		if ProductChannel == "internal" {
+			req.Header.Set("Accept", "application/json")
+		}
+	}
 	if raw == productLatest {
 		req.Header.Set("Accept", "application/vnd.github+json")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errors.New("无法访问官方更新服务")
+		return nil, errors.New("无法访问当前渠道更新服务")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || resp.ContentLength > limit {
@@ -124,6 +138,12 @@ func productNewer(remote, current string) bool {
 	return false
 }
 func productAssets(r productRelease) (productAsset, productAsset, error) {
+	if (ProductChannel == "internal" && r.Channel != "internal") || (r.Channel != "" && r.Channel != ProductChannel) {
+		return productAsset{}, productAsset{}, errors.New("发布信息与当前更新渠道不匹配")
+	}
+	if _, err := productUpdateSource(); err != nil {
+		return productAsset{}, productAsset{}, err
+	}
 	if !productVersionPattern.MatchString(r.Tag) || r.Draft || r.Prerelease {
 		return productAsset{}, productAsset{}, errors.New("仅支持稳定语义版本发布")
 	}
@@ -133,8 +153,8 @@ func productAssets(r productRelease) (productAsset, productAsset, error) {
 		if asset.Name != name && asset.Name != name+".sha256" {
 			continue
 		}
-		expected := "https://github.com/HackMayi/ServerBox/releases/download/" + r.Tag + "/" + asset.Name
-		if asset.URL != expected || asset.Size <= 0 {
+		expected, err := productAssetURL(r.Tag, asset.Name)
+		if err != nil || asset.URL != expected || asset.Size <= 0 {
 			return archive, sum, errors.New("发布资产地址或大小不合法")
 		}
 		if asset.Name == name {
@@ -165,9 +185,14 @@ func (a *Application) checkProductUpdate(ctx context.Context) (ProductUpdate, er
 		return ProductUpdate{}, errors.New("更新操作正在进行")
 	}
 	p.busy = true
+	p.release = nil
 	p.Unlock()
 	defer func() { p.Lock(); p.busy = false; p.Unlock() }()
-	data, err := productRead(ctx, productClient(), productLatest, 1<<20)
+	source, err := productUpdateSource()
+	if err != nil {
+		return ProductUpdate{}, err
+	}
+	data, err := productRead(ctx, productClient(), source, 1<<20)
 	if err != nil {
 		return ProductUpdate{}, err
 	}

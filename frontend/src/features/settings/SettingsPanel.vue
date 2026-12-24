@@ -15,6 +15,7 @@ const {
   recent,
   autoRetry,
   autoCopy,
+  confirmSessionClose,
   show,
 } = inject("workspace");
 </script>
@@ -54,6 +55,11 @@ const {
       />网络中断自动重连（最多三次）</label
     ><label class="check"
       ><input type="checkbox" v-model="autoCopy" />选中终端文字后自动复制</label
+    ><label class="check"
+      ><input
+        type="checkbox"
+        v-model="confirmSessionClose"
+      />关闭会话前确认</label
     ><button
       type="button"
       @click="

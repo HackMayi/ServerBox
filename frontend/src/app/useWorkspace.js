@@ -238,6 +238,7 @@ export function useWorkspace() {
     recent,
     autoRetry,
     autoCopy,
+    confirmSessionClose,
     leftSize,
     rightSize,
     fileSize,
@@ -257,12 +258,13 @@ export function useWorkspace() {
     page = ref(""),
     secret = ref(""),
     pending = ref(),
+    skipCloseConfirmation = ref(false),
     feedback = ref(),
     command = ref("");
   const sessions = useSessions({
     sessions: { tabs, selected, panes },
     workspace: { mode, layout, slots, layouts },
-    settings: { lastSeen, recent, autoRetry },
+    settings: { lastSeen, recent, autoRetry, confirmSessionClose },
     pending,
     clock,
     handlers: { show, navigate, containerTerminal, unlock, notify },
@@ -392,6 +394,7 @@ export function useWorkspace() {
     close: "关闭会话",
   };
   function show(p) {
+    if (p === "close") skipCloseConfirmation.value = false;
     page.value = p;
     secret.value = "";
     modal.value.showModal();
@@ -443,6 +446,7 @@ export function useWorkspace() {
       if (page.value === "remove")
         return await save(servers.value.filter((s) => s.ID !== form.value.ID));
       if (page.value === "close") {
+        if (skipCloseConfirmation.value) confirmSessionClose.value = false;
         close(pending.value.id);
         hide();
         return;
@@ -597,6 +601,7 @@ export function useWorkspace() {
     input,
     secret,
     pending,
+    skipCloseConfirmation,
     testing,
     feedback,
     command,
@@ -617,6 +622,7 @@ export function useWorkspace() {
     remember,
     autoRetry,
     autoCopy,
+    confirmSessionClose,
     leftSize,
     rightSize,
     fileSize,

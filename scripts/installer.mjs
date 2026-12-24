@@ -2,11 +2,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { validateVersion } from "./release.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 export function buildInstaller(version, exe) {
   if (process.platform !== "win32") throw Error("Inno Setup requires Windows");
-  if (!/^\d+\.\d+\.\d+$/.test(version))
-    throw Error("Invalid installer version");
+  validateVersion(version);
   const candidates = [
     process.env.ISCC_PATH,
     "C:\\Program Files (x86)\\Inno Setup 7\\ISCC.exe",
@@ -26,7 +26,7 @@ export function buildInstaller(version, exe) {
     [
       `/DProductVersion=${version}`,
       `/DProductExe=${exe}`,
-      `/DOutputDir=${path.join(root, "bin")}`,
+      `/DOutputDir=${path.dirname(path.resolve(exe))}`,
       path.join(root, "scripts", "installer.iss"),
     ],
     { stdio: "inherit" },
@@ -34,8 +34,7 @@ export function buildInstaller(version, exe) {
   if (result.error) throw result.error;
   if (result.status !== 0) throw Error(`ISCC failed: ${result.status}`);
   const setup = path.join(
-    root,
-    "bin",
+    path.dirname(path.resolve(exe)),
     `ServerBox-v${version}-windows-x64-setup.exe`,
   );
   if (

@@ -22,10 +22,11 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - run: npm run test:scripts
       - run: go vet ./...
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
           name: ServerBox-windows-x64
-          path: bin/*.exe
+          path: bin/github/*/*.exe
           if-no-files-found: error

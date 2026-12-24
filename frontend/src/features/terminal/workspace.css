@@ -118,6 +118,38 @@ main > article {
   position: relative;
   min-height: 0;
 }
+.terminal-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: var(--terminal);
+  color: var(--muted);
+  font-size: 14px;
+}
+.terminal-loading-spinner {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 3px solid var(--line);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: terminal-loading-spin 0.8s linear infinite;
+}
+@keyframes terminal-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .terminal-loading-spinner {
+    animation: none;
+  }
+}
 .file-area {
   max-height: 48vh;
   flex: none;
@@ -200,6 +232,13 @@ button {
 }
 .screen .xterm .composition-view {
   background: var(--terminal);
+  color: var(--text);
+}
+/* Readline 使用默认色反显标记粘贴内容；浅色主题沿用界面选中配色。 */
+html[data-theme="light"] .screen .xterm .xterm-bg-257 {
+  background-color: var(--selected);
+}
+html[data-theme="light"] .screen .xterm .xterm-bg-257.xterm-fg-257 {
   color: var(--text);
 }
 .finder {

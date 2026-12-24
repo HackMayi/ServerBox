@@ -4,17 +4,32 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { buildInstaller } from "./installer.mjs";
+import {
+  releaseConfig,
+  writeReleaseMetadata,
+  validateVersion,
+} from "./release.mjs";
+const args = process.argv.slice(2);
+if (
+  args.some(
+    (arg) =>
+      !["--release", "--installer"].includes(arg) &&
+      !arg.startsWith("--channel="),
+  )
+)
+  throw Error("Unknown build argument");
+const config = releaseConfig(args);
 const root = fileURLToPath(new URL("../", import.meta.url));
 process.chdir(root);
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Invalid release version");
+validateVersion(version);
 const release = process.argv.includes("--release");
 const installer = process.argv.includes("--installer");
 if (process.platform !== "win32")
   throw Error(
     "Windows desktop builds require Windows. CI builds on windows-latest.",
   );
-const bin = path.join(root, "bin");
+const bin = path.join(root, "bin", config.channel, version);
 mkdirSync(bin, { recursive: true });
 const exe = path.join(bin, `ServerBox-${version}.exe`);
 function run(cmd, args) {
@@ -33,7 +48,7 @@ run("go", [
   "-trimpath",
   "-tags",
   "desktop,production",
-  `-ldflags=-s -w -H=windowsgui -X serverbox/internal/application.ProductVersion=${version}`,
+  `-ldflags=-s -w -H=windowsgui -X serverbox/internal/application.ProductVersion=${version} -X serverbox/internal/application.ProductChannel=${config.channel} -X serverbox/internal/application.ProductUpdateURL=${config.updateURL}`,
   "-o",
   exe,
   ".",
@@ -56,5 +71,6 @@ if (release) {
   ]);
   const hash = createHash("sha256").update(readFileSync(zip)).digest("hex");
   writeFileSync(zip + ".sha256", `${hash}  ${path.basename(zip)}\n`);
+  if (setup) writeReleaseMetadata(bin, config, version);
   console.log(`Release: ${zip}\nSHA256: ${hash}`);
 } else console.log(`Build: ${exe}`);

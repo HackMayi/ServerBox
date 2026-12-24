@@ -86,7 +86,6 @@ function newWorkspace() {
       <strong>更新与工作区</strong
       ><span v-if="status" class="badge">v{{ status.version }}</span>
     </div>
-    <p>官方稳定版 · HackMayi / ServerBox</p>
     <label v-if="status" class="check"
       ><input
         type="checkbox"
