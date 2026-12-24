@@ -1,12 +1,22 @@
 {
   "name": "serverbox",
-  "version": "1.4.4",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build && go build -tags desktop,production -ldflags=-H=windowsgui -o ServerBox.exe .",
-    "build:versioned": "vite build && go build -tags desktop,production -ldflags=-H=windowsgui -o ServerBox-1.4.4.exe .",
-    "test": "node --test \"*.test.js\" && vite build && go test ./..."
+    "dev": "vite --host 127.0.0.1",
+    "build:frontend": "vite build",
+    "build": "node scripts/build.mjs",
+    "build:versioned": "node scripts/build.mjs",
+    "release:pack": "node scripts/build.mjs --release",
+    "build:installer": "node scripts/build.mjs --installer",
+    "release:installer": "node scripts/build.mjs --release --installer",
+    "test:frontend": "node scripts/test.mjs",
+    "test": "npm run test:frontend && npm run build:frontend && go test ./...",
+    "typecheck": "vue-tsc --noEmit -p frontend/tsconfig.json",
+    "lint": "eslint frontend/src scripts vite.config.js",
+    "check": "npm run typecheck && npm run lint",
+    "format:check": "prettier --check frontend/src scripts vite.config.js package.json"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
@@ -14,11 +24,20 @@
     "@xterm/xterm": "^6.0.0",
     "lucide-vue-next": "^0.577.0",
     "monaco-editor": "^0.58.0",
+    "pinia": "^4.1.1",
     "vue": "^3.5.48"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.14.0",
+    "globals": "^17.15.1",
     "prettier": "^3.10.3",
-    "vite": "^8.4.5"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.5",
+    "vue-tsc": "^3.4.4"
   }
 }

@@ -1,0 +1,11 @@
+import { createPinia } from "pinia";
+import { createApp } from "vue";
+import App from "./App.vue";
+import "@xterm/xterm/css/xterm.css";
+import "../shared/styles/style.css";
+import "../features/terminal/workspace.css";
+import "../shared/styles/panes.css";
+import { startTheme } from "../shared/theme/theme.js";
+import "../shared/theme/theme.css";
+startTheme();
+createApp(App).use(createPinia()).mount("#app");

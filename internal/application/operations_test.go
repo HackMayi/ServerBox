@@ -1,0 +1,156 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+func operationTestApp(t *testing.T) *Application {
+	t.Helper()
+	a := &Application{dir: t.TempDir()}
+	t.Cleanup(func() { a.stopOperations(); operationManagers.Delete(a) })
+	return a
+}
+func TestOperationScriptsBoundedCRUD(t *testing.T) {
+	a := operationTestApp(t)
+	s, err := a.SaveOperationScript(OperationScript{Name: "检查", Body: "echo ok"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Body = "echo edited"
+	if _, err = a.SaveOperationScript(s); err != nil {
+		t.Fatal(err)
+	}
+	list, err := a.OperationScripts()
+	if err != nil || len(list) != 1 || list[0].Body != s.Body {
+		t.Fatalf("%v %v", list, err)
+	}
+	if _, err = a.SaveOperationScript(OperationScript{Name: "x", Body: strings.Repeat("a", operationsScriptLimit+1)}); err == nil {
+		t.Fatal("accepted oversized script")
+	}
+	if err = a.DeleteOperationScript(s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.OperationTasks()) != 0 {
+		t.Fatal("saving executed a task")
+	}
+}
+func TestOperationValidation(t *testing.T) {
+	a := operationTestApp(t)
+	for _, r := range []OperationRequest{{Name: "x", Body: "true", TimeoutSeconds: 30}, {Name: "x", Body: "true", TimeoutSeconds: 601, Targets: []OperationTarget{{SessionID: "x"}}}, {Name: "x", Body: "\x00", TimeoutSeconds: 1, Targets: []OperationTarget{{SessionID: "x"}}}} {
+		if _, err := a.PrepareOperation(r); err == nil {
+			t.Fatal("invalid request accepted")
+		}
+	}
+	a.sessions.Store("container", &session{shared: true, client: &ssh.Client{}})
+	if _, err := a.operationSession("container"); err == nil {
+		t.Fatal("container accepted")
+	}
+	if _, err := a.StartOperation("missing", false); err == nil {
+		t.Fatal("unconfirmed task accepted")
+	}
+}
+func TestOperationConcurrencyCancelAndOutput(t *testing.T) {
+	a := operationTestApp(t)
+	m := a.operations()
+	var active, peak atomic.Int32
+	gate := make(chan struct{})
+	m.run = func(ctx context.Context, _ *session, _ string, out, stderr io.Writer, _ func() bool) error {
+		n := active.Add(1)
+		defer active.Add(-1)
+		for old := peak.Load(); n > old; old = peak.Load() {
+			if peak.CompareAndSwap(old, n) {
+				break
+			}
+		}
+		select {
+		case <-gate:
+			_, err := io.WriteString(out, "ok")
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	p := operationPlan{preview: OperationPreview{Name: "test", Body: "never executed", TimeoutSeconds: 10, ExpiresAt: time.Now().Add(time.Minute).UnixMilli()}}
+	for range 10 {
+		p.sessions = append(p.sessions, &session{})
+		p.preview.Targets = append(p.preview.Targets, OperationTarget{SessionID: operationID()})
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	j := &operationJob{cancel: cancel, task: OperationTask{State: "running", Results: make([]OperationResult, 10)}}
+	done := make(chan struct{})
+	go func() { a.executeOperation(m, ctx, j, p); close(done) }()
+	deadline := time.After(2 * time.Second)
+	for peak.Load() < 3 {
+		select {
+		case <-deadline:
+			t.Fatal("workers did not start")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("cancel blocked")
+	}
+	if peak.Load() > 3 {
+		t.Fatal("exceeded concurrency")
+	}
+	for _, r := range j.task.Results {
+		if r.State != "cancelled" {
+			t.Fatalf("state %s", r.State)
+		}
+	}
+	m.run = func(_ context.Context, _ *session, _ string, out, stderr io.Writer, _ func() bool) error {
+		_, err := io.WriteString(out, strings.Repeat("x", operationsOutputLimit+1))
+		return err
+	}
+	ctx, cancel = context.WithCancel(m.ctx)
+	defer cancel()
+	p.sessions = p.sessions[:1]
+	p.preview.Targets = p.preview.Targets[:1]
+	j = &operationJob{cancel: cancel, task: OperationTask{Results: make([]OperationResult, 1)}}
+	a.executeOperation(m, ctx, j, p)
+	if j.task.Results[0].State != "output_limit" {
+		t.Fatalf("%+v", j.task.Results[0])
+	}
+}
+func TestOperationSnapshotReplacementAndExpiry(t *testing.T) {
+	a := operationTestApp(t)
+	m := a.operations()
+	s := &session{client: &ssh.Client{}}
+	a.sessions.Store("s", s)
+	p := OperationPreview{Token: "token", Targets: []OperationTarget{{SessionID: "s"}}, ExpiresAt: time.Now().Add(time.Minute).UnixMilli()}
+	m.plans[p.Token] = operationPlan{preview: p, sessions: []*session{s}}
+	a.sessions.Store("s", &session{client: &ssh.Client{}})
+	if _, err := a.StartOperation("token", true); err == nil {
+		t.Fatal("replaced session accepted")
+	}
+	p.ExpiresAt = 1
+	m.plans[p.Token] = operationPlan{preview: p}
+	if _, err := a.StartOperation("token", true); err == nil {
+		t.Fatal("expired snapshot accepted")
+	}
+}
+func TestOperationsStopPreventsRestart(t *testing.T) {
+	a := operationTestApp(t)
+	a.stopOperations()
+	if _, err := a.SaveOperationScript(OperationScript{Name: "x", Body: "true"}); err == nil {
+		t.Fatal("stopped manager restarted")
+	}
+	if _, err := a.StartOperation("x", true); err == nil {
+		t.Fatal("stopped task accepted")
+	}
+	if !errors.Is(a.operations().ctx.Err(), context.Canceled) {
+		t.Fatal("context remains live")
+	}
+}

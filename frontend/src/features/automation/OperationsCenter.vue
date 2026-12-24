@@ -1,0 +1,907 @@
+<script setup>
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onActivated,
+  onDeactivated,
+  ref,
+  watch,
+} from "vue";
+import { automationApi as api } from "./api.ts";
+import {
+  buildRequest,
+  onlineTargets,
+  targetOf,
+  stateText,
+} from "./automation.js";
+
+const props = defineProps({
+  tabs: { type: Array, default: () => [] },
+  servers: { type: Array, default: () => [] },
+  active: Boolean,
+});
+const section = ref("batch"),
+  error = ref(""),
+  notice = ref(""),
+  busy = ref(false);
+const scripts = ref([]),
+  tasks = ref([]),
+  rules = ref([]),
+  selected = ref([]);
+const scriptID = ref(""),
+  name = ref(""),
+  body = ref(""),
+  timeout = ref(60);
+const preview = ref(null),
+  removal = ref(null),
+  focusedTask = ref("");
+const monitorSession = ref(""),
+  interval = ref(60),
+  retention = ref(7),
+  historyRule = ref("");
+const history = ref(null),
+  historyBusy = ref(false),
+  historyEpoch = ref(0);
+const visible = ref(true);
+const dialogElement = ref(null);
+let previousFocus;
+const dialogOpen = computed(() => !!preview.value || !!removal.value);
+watch(dialogOpen, async (open) => {
+  if (open) {
+    previousFocus = document.activeElement;
+    await nextTick();
+    dialogElement.value?.querySelector("button")?.focus();
+  } else previousFocus?.focus?.();
+});
+function trapDialog(event) {
+  if (event.key === "Escape" && !busy.value) {
+    preview.value = null;
+    removal.value = null;
+  }
+  if (event.key !== "Tab") return;
+  const buttons = [
+    ...(dialogElement.value?.querySelectorAll("button:not(:disabled)") || []),
+  ];
+  if (!buttons.length) {
+    event.preventDefault();
+    return;
+  }
+  const first = buttons[0],
+    last = buttons[buttons.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+const targets = computed(() => onlineTargets(props.tabs));
+const task = computed(() =>
+  tasks.value.find((t) => t.ID === focusedTask.value),
+);
+let timer,
+  polling = false,
+  disposed = false;
+const enabled = () => props.active && visible.value && !disposed;
+const textError = (e) => (e instanceof Error ? e.message : String(e));
+const time = (value) => (value ? new Date(value).toLocaleString() : "—");
+async function action(work) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    await work();
+  } catch (e) {
+    error.value = textError(e);
+  } finally {
+    busy.value = false;
+  }
+}
+function edit(script) {
+  scriptID.value = script?.ID || "";
+  name.value = script?.Name || "";
+  body.value = script?.Body || "";
+}
+async function reload() {
+  const [s, t, r] = await Promise.all([
+    api.OperationScripts(),
+    api.OperationTasks(),
+    api.HistoryRules(),
+  ]);
+  if (disposed) return;
+  scripts.value = s || [];
+  tasks.value = t || [];
+  rules.value = r || [];
+}
+async function poll() {
+  clearTimeout(timer);
+  if (!enabled() || polling) return;
+  polling = true;
+  try {
+    await reload();
+  } catch (e) {
+    if (!disposed) error.value = textError(e);
+  } finally {
+    polling = false;
+    if (enabled()) timer = setTimeout(poll, 2000);
+  }
+}
+watch(
+  () => props.active,
+  (value) => {
+    if (value) poll();
+    else clearTimeout(timer);
+  },
+  { immediate: true },
+);
+onActivated(() => {
+  visible.value = true;
+  poll();
+});
+onDeactivated(() => {
+  visible.value = false;
+  clearTimeout(timer);
+});
+onBeforeUnmount(() => {
+  disposed = true;
+  clearTimeout(timer);
+  historyEpoch.value++;
+});
+watch(historyRule, () => {
+  historyEpoch.value++;
+  history.value = null;
+});
+function saveScript() {
+  action(async () => {
+    const saved = await api.SaveOperationScript({
+      ID: scriptID.value,
+      Name: name.value,
+      Body: body.value,
+    });
+    edit(saved);
+    await reload();
+    notice.value = "脚本已保存在本地，尚未执行。";
+  });
+}
+function prepare() {
+  action(async () => {
+    const request = buildRequest(
+      props.tabs,
+      [...selected.value],
+      name.value,
+      body.value,
+      timeout.value,
+    );
+    preview.value = await api.PrepareOperation(request);
+  });
+}
+function execute() {
+  action(async () => {
+    const p = preview.value;
+    if (!p) return;
+    focusedTask.value = await api.StartOperation(p.Token, true);
+    preview.value = null;
+    section.value = "tasks";
+    await reload();
+  });
+}
+function removeConfirmed() {
+  action(async () => {
+    const item = removal.value;
+    if (!item) return;
+    if (item.kind === "script") {
+      await api.DeleteOperationScript(item.ID);
+      if (scriptID.value === item.ID) edit(null);
+    } else {
+      await api.DeleteHistoryRule(item.ID);
+      if (historyRule.value === item.ID) historyRule.value = "";
+    }
+    removal.value = null;
+    await reload();
+  });
+}
+function cancelTask(id) {
+  action(async () => {
+    await api.CancelOperation(id);
+    await reload();
+  });
+}
+function enableMonitoring() {
+  action(async () => {
+    const tab = targets.value.find((t) => t.id === monitorSession.value);
+    if (!tab) throw new Error("请选择当前在线主机会话");
+    await api.SaveHistoryRule({
+      ID: "",
+      Target: targetOf(tab),
+      IntervalSeconds: interval.value,
+      RetentionDays: retention.value,
+      Enabled: true,
+    });
+    await reload();
+    notice.value = "长期监控已明确开启；客户端和所选会话须持续在线。";
+  });
+}
+function toggleRule(rule) {
+  action(async () => {
+    await api.SaveHistoryRule({ ...rule, Enabled: !rule.Enabled });
+    await reload();
+  });
+}
+async function readHistory(older = false) {
+  if (!historyRule.value || historyBusy.value) return;
+  const epoch = ++historyEpoch.value;
+  historyBusy.value = true;
+  error.value = "";
+  try {
+    const page = await api.ReadHistory(
+      historyRule.value,
+      older ? history.value?.Before || 0 : 0,
+      100,
+    );
+    if (epoch === historyEpoch.value && !disposed) history.value = page;
+  } catch (e) {
+    error.value = textError(e);
+  } finally {
+    historyBusy.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="automation-center">
+    <header class="automation-heading">
+      <div>
+        <span class="eyebrow">AUTOMATION / V1.7</span>
+        <h1>自动化中心</h1>
+        <p>由你选择目标、审核脚本并启动。后台任务独立于页面运行。</p>
+      </div>
+      <span class="online-count"
+        >{{ targets.length }} 在线会话 / {{ servers.length }} 台配置</span
+      >
+    </header>
+    <nav aria-label="自动化功能" class="automation-tabs">
+      <button
+        v-for="item in [
+          ['batch', '批量操作与脚本'],
+          ['tasks', '任务与结果'],
+          ['history', '长期监控'],
+        ]"
+        :key="item[0]"
+        :aria-pressed="section === item[0]"
+        @click="section = item[0]"
+      >
+        {{ item[1] }}
+      </button>
+    </nav>
+    <p v-if="error" role="alert" class="automation-error">{{ error }}</p>
+    <p v-if="notice" role="status" class="automation-notice">{{ notice }}</p>
+    <div v-show="section === 'batch'" class="automation-grid">
+      <aside class="automation-card">
+        <div class="card-heading">
+          <h2>本地脚本库</h2>
+          <button @click="edit(null)">新建</button>
+        </div>
+        <p class="muted">
+          最多100项，每项正文64KiB。保存、选择或编辑均不会执行。
+        </p>
+        <p v-if="!scripts.length" class="empty">
+          还没有脚本。从右侧编写并保存。
+        </p>
+        <div
+          v-for="s in scripts"
+          :key="s.ID"
+          class="script-row"
+          :class="{ chosen: scriptID === s.ID }"
+        >
+          <button class="script-name" @click="edit(s)">
+            {{ s.Name }}</button><button
+            :disabled="busy"
+            :aria-label="`删除脚本 ${s.Name}`"
+            @click="removal = { ...s, kind: 'script' }"
+          >
+            删除
+          </button>
+        </div>
+      </aside>
+      <section class="automation-card script-editor">
+        <h2>执行内容</h2>
+        <label
+          >脚本名称<input
+            v-model="name"
+            maxlength="160"
+            placeholder="例如：检查系统状态"
+        /></label>
+        <label
+          >完整脚本<textarea
+            v-model="body"
+            spellcheck="false"
+            rows="12"
+            placeholder="输入 shell 脚本；默认使用远端 sh，保持当前用户权限"
+          />
+        </label>
+        <div class="editor-actions">
+          <button :disabled="busy" @click="saveScript">
+            {{ scriptID ? "保存修改" : "保存至脚本库" }}</button><label
+            >单机超时（秒）<input
+              v-model.number="timeout"
+              type="number"
+              min="1"
+              max="600"
+          /></label>
+        </div>
+        <h2>
+          选择执行目标 <small>{{ selected.length }} / 10</small>
+        </h2>
+        <p v-if="!targets.length" class="empty">
+          当前没有在线主机会话。仍可管理脚本和查看历史；请在连接主机后手动勾选目标。
+        </p>
+        <label v-for="t in targets" :key="t.id" class="target-row"
+          ><input v-model="selected" type="checkbox" :value="t.id" /><span
+            ><strong>{{ t.server.Name || t.server.Host }}</strong
+            ><small
+              >{{ t.server.User }}@{{ t.server.Host }}:{{ t.server.Port }} ·
+              {{ t.id }}</small
+            ></span
+          ></label
+        >
+        <p class="muted">
+          最多10台，全局并发3台。每台标准输出和错误输出各64KiB；到达上限关闭通道。不会自动提权，也不会请求密码或分配交互终端。
+        </p>
+        <button
+          class="primary"
+          :disabled="busy || !selected.length"
+          @click="prepare"
+        >
+          审核目标与完整脚本
+        </button>
+      </section>
+    </div>
+    <div v-show="section === 'tasks'" class="automation-grid">
+      <aside class="automation-card">
+        <h2>任务列表</h2>
+        <p class="muted">
+          内存保留最近20项，队列满时仅淘汰已结束任务。切换页面不会取消任务。
+        </p>
+        <p v-if="!tasks.length" class="empty">尚未启动任务。</p>
+        <button
+          v-for="t in tasks"
+          :key="t.ID"
+          class="task-item"
+          :aria-pressed="focusedTask === t.ID"
+          @click="focusedTask = t.ID"
+        >
+          <strong>{{ t.Name }}</strong><small
+            >{{ time(t.CreatedAt) }} · {{ stateText(t.State) }}</small
+          >
+        </button>
+      </aside>
+      <section class="automation-card">
+        <template v-if="task"
+          ><div class="card-heading">
+            <h2>{{ task.Name }}</h2>
+            <button
+              :disabled="busy || task.State === 'finished'"
+              @click="cancelTask(task.ID)"
+            >
+              取消任务
+            </button>
+          </div>
+          <details>
+            <summary>查看固定脚本快照</summary>
+            <pre>{{ task.Body }}</pre>
+          </details>
+          <article
+            v-for="r in task.Results"
+            :key="r.Target.SessionID"
+            class="result-row"
+          >
+            <div class="card-heading">
+              <strong
+                >{{ r.Target.Name }} · {{ r.Target.User }}@{{
+                  r.Target.Host
+                }}:{{ r.Target.Port }}</strong
+              ><span>{{ stateText(r.State) }}</span>
+            </div>
+            <small>{{ time(r.StartedAt) }} → {{ time(r.FinishedAt) }}</small>
+            <p v-if="r.Error" class="automation-error">{{ r.Error }}</p>
+            <pre>{{ r.Output || "暂无已完成输出" }}</pre>
+          </article></template
+        >
+        <p v-else class="empty">
+          选择任务查看每台服务器的结果。输出以有界全量快照读取，不等待远端输出。
+        </p>
+        <p class="muted">
+          取消、超时和退出仅关闭 SSH
+          命令通道，不保证远端派生进程终止。需要时请自行核查远端进程。退出应用后不恢复批量任务。
+        </p>
+      </section>
+    </div>
+    <section v-show="section === 'history'" class="automation-card">
+      <h2>长期监控规则</h2>
+      <p class="muted">
+        需要客户端持续运行、用户所选会话在线。每30 / 60 / 300秒采样，保留7 / 30
+        /
+        90天。不会自动连接主机；会话替换或重启后旧会话记录为缺失，请停止旧规则并为新会话开启规则。
+      </p>
+      <div class="monitor-form">
+        <label
+          >在线会话<select v-model="monitorSession">
+            <option value="">手动选择主机</option>
+            <option v-for="t in targets" :key="t.id" :value="t.id">
+              {{ t.server.Name }} · {{ t.server.Host }} · {{ t.id }}
+            </option>
+          </select></label
+        ><label
+          >采样周期<select v-model.number="interval">
+            <option v-for="n in [30, 60, 300]" :key="n" :value="n">
+              {{ n }}秒
+            </option>
+          </select></label
+        ><label
+          >历史保留<select v-model.number="retention">
+            <option v-for="n in [7, 30, 90]" :key="n" :value="n">
+              {{ n }}天
+            </option>
+          </select></label
+        ><button
+          class="primary"
+          :disabled="busy || !monitorSession"
+          @click="enableMonitoring"
+        >
+          明确开启监控
+        </button>
+      </div>
+      <p v-if="!rules.length" class="empty">
+        尚未配置长期监控，系统不会自行开启。
+      </p>
+      <div v-for="r in rules" :key="r.ID" class="rule-row">
+        <div>
+          <strong>{{ r.Target.Name }} · {{ r.Target.Host }}</strong
+          ><small
+            >{{ r.IntervalSeconds }}秒 / {{ r.RetentionDays }}天 ·
+            {{ r.Enabled ? "已开启" : "已停止" }} · 会话
+            {{ r.Target.SessionID }}</small
+          >
+        </div>
+        <button :disabled="busy" @click="toggleRule(r)">
+          {{ r.Enabled ? "停止监控" : "开启监控" }}</button><button
+          :disabled="busy"
+          @click="removal = { ...r, Name: r.Target.Name, kind: 'rule' }"
+        >
+          删除规则与历史
+        </button>
+      </div>
+      <h2>历史记录</h2>
+      <div class="history-actions">
+        <label
+          >查看规则<select v-model="historyRule">
+            <option value="">选择规则</option>
+            <option v-for="r in rules" :key="r.ID" :value="r.ID">
+              {{ r.Target.Name }} · {{ r.ID.slice(0, 8) }}
+            </option>
+          </select></label
+        ><button
+          :disabled="historyBusy || !historyRule"
+          @click="readHistory(false)"
+        >
+          读取最新100条</button
+        ><button
+          :disabled="historyBusy || !history?.HasMore"
+          @click="readHistory(true)"
+        >
+          更早100条
+        </button>
+      </div>
+      <p class="muted">
+        {{
+          history?.Notice ||
+          "每日全局最多1500条、512KiB，总计最多90个日文件；容量满时可能提前轮转。缺失不插值，不合成离线期间记录。"
+        }}
+      </p>
+      <p v-if="history && !history.Points.length" class="empty">
+        该时间段没有记录。
+      </p>
+      <div v-if="history?.Points.length" class="history-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>采样时间</th>
+              <th>状态</th>
+              <th>负载 1 / 5 / 15</th>
+              <th>内存可用 / 总量（KiB）</th>
+              <th>根磁盘使用 / 总量（KiB）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(p, i) in history.Points" :key="`${p.At}-${i}`">
+              <td>{{ time(p.At) }}</td>
+              <td>{{ p.Missing || "已采样" }}</td>
+              <td>{{ p.Missing ? "—" : p.Load?.join(" / ") || "—" }}</td>
+              <td>
+                {{
+                  !p.Missing && p.MemoryTotal
+                    ? `${p.MemoryAvailable} / ${p.MemoryTotal}`
+                    : "—"
+                }}
+              </td>
+              <td>{{ p.Missing ? "—" : p.Disk?.join(" / ") || "—" }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <div
+      v-if="preview"
+      class="automation-overlay"
+      @keydown.esc="!busy && (preview = null)"
+    >
+      <section
+        ref="dialogElement"
+        @keydown="trapDialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="operation-confirm-title"
+        class="automation-dialog"
+        tabindex="-1"
+      >
+        <h2 id="operation-confirm-title">二次确认：{{ preview.Name }}</h2>
+        <p>
+          以下为固定快照，后续编辑不会改变本次执行。确认有效期至
+          {{ time(preview.ExpiresAt) }}。
+        </p>
+        <ul>
+          <li v-for="t in preview.Targets" :key="t.SessionID">
+            {{ t.Name }} · {{ t.User }}@{{ t.Host }}:{{ t.Port
+            }}<small>服务器 {{ t.ServerID }} / 会话 {{ t.SessionID }}</small>
+          </li>
+        </ul>
+        <h3>即将执行的完整内容</h3>
+        <pre>{{ preview.Body }}</pre>
+        <p>
+          单机超时
+          {{ preview.TimeoutSeconds }}
+          秒；并发3台。保持当前用户权限。取消或退出仅关闭通道，不保证远端派生进程终止。
+        </p>
+        <div class="dialog-actions">
+          <button autofocus :disabled="busy" @click="preview = null">
+            返回修改</button
+          ><button class="danger" :disabled="busy" @click="execute">
+            确认在以上主机执行
+          </button>
+        </div>
+      </section>
+    </div>
+    <div v-if="removal" class="automation-overlay">
+      <section
+        ref="dialogElement"
+        @keydown="trapDialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="automation-remove-title"
+        class="automation-dialog"
+      >
+        <h2 id="automation-remove-title">确认删除 {{ removal.Name }}？</h2>
+        <p>
+          {{
+            removal.kind === "script"
+              ? "删除本地脚本不会影响已经创建的任务。"
+              : "停止此规则并删除其历史记录；不会断开用户会话。"
+          }}
+        </p>
+        <div class="dialog-actions">
+          <button autofocus :disabled="busy" @click="removal = null">
+            取消</button
+          ><button class="danger" :disabled="busy" @click="removeConfirmed">
+            确认删除
+          </button>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.automation-center {
+  height: 100%;
+  overflow: auto;
+  padding: 24px;
+  color: var(--text, #d8e0ec);
+  background: var(--bg, #141920);
+  font-size: 13px;
+}
+.automation-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  align-items: center;
+}
+.eyebrow {
+  font:
+    11px ui-monospace,
+    Consolas,
+    monospace;
+  letter-spacing: 2px;
+  color: var(--accent, #59c8bb);
+}
+h1 {
+  font-size: 25px;
+  margin: 8px 0;
+}
+h2 {
+  font-size: 15px;
+  margin: 0 0 16px;
+}
+h3 {
+  font-size: 13px;
+}
+p {
+  line-height: 1.7;
+}
+small,
+.muted,
+.automation-heading p {
+  color: var(--muted, #96a2b2);
+}
+small {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+.online-count {
+  border: 1px solid var(--border, #35404d);
+  padding: 10px 14px;
+  white-space: nowrap;
+}
+.automation-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--border, #35404d);
+  padding: 16px 0;
+  margin-bottom: 20px;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--border, #35404d);
+  border-radius: 5px;
+  background: var(--panel, #202731);
+  padding: 8px 10px;
+}
+button {
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--accent, #59c8bb);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+button[aria-pressed="true"],
+.chosen {
+  border-color: var(--accent, #59c8bb);
+  background: #327d7130;
+}
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent, #59c8bb);
+  outline-offset: 3px;
+}
+.primary {
+  background: #246b60;
+  color: #fff;
+}
+.danger {
+  background: #863f39;
+  color: #fff;
+}
+.automation-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.7fr) minmax(350px, 2fr);
+  gap: 18px;
+}
+.automation-card {
+  border: 1px solid var(--border, #35404d);
+  background: var(--panel, #1c232d);
+  padding: 20px;
+  border-radius: 8px;
+  min-width: 0;
+}
+.card-heading,
+.editor-actions,
+.script-row,
+.rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.card-heading h2 {
+  margin: 0;
+}
+.card-heading {
+  margin-bottom: 16px;
+}
+.script-row {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border, #35404d);
+}
+.script-name {
+  text-align: left;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.script-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
+textarea,
+pre {
+  font:
+    12px/1.7 ui-monospace,
+    Consolas,
+    monospace;
+  tab-size: 2;
+}
+textarea {
+  resize: vertical;
+  min-height: 220px;
+}
+.editor-actions {
+  margin-bottom: 24px;
+}
+.editor-actions input {
+  width: 90px;
+}
+.script-editor .target-row {
+  flex-direction: row;
+  align-items: center;
+  border-bottom: 1px solid var(--border, #35404d);
+  padding: 10px 0;
+}
+.target-row input {
+  accent-color: #59c8bb;
+}
+.task-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin-top: 10px;
+}
+.task-item small {
+  margin-top: 6px;
+}
+.result-row {
+  margin-top: 20px;
+  border-top: 1px solid var(--border, #35404d);
+  padding-top: 16px;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 360px;
+  overflow: auto;
+  background: #080e1670;
+  padding: 14px;
+  border-radius: 5px;
+}
+.empty {
+  padding: 20px 0;
+  color: var(--muted, #96a2b2);
+}
+.automation-error {
+  color: #ffaca2;
+  background: #a3423320;
+  padding: 10px;
+}
+.automation-notice {
+  color: #8cddbd;
+  padding: 10px;
+  background: #2c836025;
+}
+.monitor-form,
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin: 18px 0;
+}
+.monitor-form label,
+.history-actions label {
+  display: grid;
+  gap: 8px;
+  min-width: 120px;
+}
+.monitor-form select {
+  max-width: 360px;
+}
+.rule-row {
+  padding: 16px 0;
+  border-top: 1px solid var(--border, #35404d);
+}
+.rule-row > div {
+  flex: 1;
+}
+.rule-row small {
+  margin-top: 6px;
+}
+.history-scroll {
+  overflow: auto;
+  max-height: 500px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+}
+td,
+th {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border, #35404d);
+}
+th {
+  position: sticky;
+  top: 0;
+  background: var(--panel, #202731);
+}
+.automation-overlay {
+  position: fixed;
+  inset: 0;
+  background: #050a12bd;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 25px;
+}
+.automation-dialog {
+  background: var(--panel, #202731);
+  border: 1px solid var(--border, #35404d);
+  border-radius: 8px;
+  max-width: 850px;
+  width: 100%;
+  max-height: 90vh;
+  overflow: auto;
+  padding: 24px;
+  box-shadow: 0 20px 80px #0008;
+}
+.automation-dialog li {
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 20px;
+}
+@media (max-width: 850px) {
+  .automation-grid {
+    grid-template-columns: 1fr;
+  }
+  .automation-heading {
+    align-items: start;
+    flex-direction: column;
+  }
+  .automation-center {
+    padding: 16px;
+  }
+  .rule-row {
+    flex-wrap: wrap;
+  }
+  .automation-tabs {
+    flex-wrap: wrap;
+  }
+}
+</style>

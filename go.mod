@@ -7,6 +7,8 @@ require (
 	golang.org/x/crypto v0.62.0
 )
 
+require github.com/Microsoft/go-winio v0.6.4
+
 require (
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
 	github.com/bep/debounce v1.2.1 // indirect

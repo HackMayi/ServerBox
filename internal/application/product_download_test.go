@@ -1,0 +1,73 @@
+package application
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestProductDownloadOffline(t *testing.T) {
+	data := productTestZIP(t, "ServerBox.exe", "ServerBox-setup.exe")
+	name := "ServerBox-v1.8.1-windows-x64.zip"
+	base := "https://github.com/HackMayi/ServerBox/releases/download/v1.8.1/"
+	asset := productAsset{name, base + name, int64(len(data))}
+	sum := productAsset{name + ".sha256", base + name + ".sha256", 100}
+	for _, valid := range []bool{false, true} {
+		t.Run(fmt.Sprint(valid), func(t *testing.T) {
+			a := New(t.TempDir())
+			hash := fmt.Sprintf("%x", sha256.Sum256(data))
+			if !valid {
+				hash = strings.Repeat("0", 64)
+			}
+			requests := 0
+			client := &http.Client{Transport: productRoundTrip(func(r *http.Request) (*http.Response, error) {
+				requests++
+				body := data
+				if r.URL.String() == sum.URL {
+					body = []byte(hash + "  " + name + "\n")
+				} else if r.URL.String() != asset.URL {
+					t.Fatal("unexpected request", r.URL)
+				}
+				return &http.Response{StatusCode: 200, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
+			})}
+			result, err := a.downloadProductRelease(context.Background(), client, asset, sum)
+			if !valid {
+				if err == nil {
+					t.Fatal("checksum mismatch accepted")
+				}
+				entries, _ := os.ReadDir(a.dir)
+				if len(entries) != 0 {
+					t.Fatal("unverified data persisted")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if requests != 2 || !result.ManualInstall || result.Installer == "" {
+				t.Fatal(result)
+			}
+			setup, err := os.ReadFile(result.Installer)
+			if err != nil || string(setup) != "MZtest" {
+				t.Fatal(err)
+			}
+			if filepath.Dir(result.Archive) != result.Directory {
+				t.Fatal(result)
+			}
+		})
+	}
+}
+func TestProductActiveSSHBlocksUpdateAction(t *testing.T) {
+	a := New(t.TempDir())
+	a.sessions.Store("fake-session", nil)
+	if err := a.OpenUpdateDownload(); err == nil || !strings.Contains(err.Error(), "SSH") {
+		t.Fatal(err)
+	}
+}
