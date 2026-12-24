@@ -1,0 +1,133 @@
+article {
+  container-type: inline-size;
+}
+.term-grid {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+}
+.term-grid:is(.columns, .quad) {
+  grid-template-columns: var(--col) minmax(0, 1fr);
+}
+.term-grid:is(.rows, .quad) {
+  grid-template-rows: var(--row) minmax(0, 1fr);
+}
+.term-grid .pane {
+  min-width: 0;
+  overflow: hidden;
+}
+.term-grid:not(.single) .pane {
+  border: 1px solid #233041;
+}
+.term-grid:not(.single) .focused {
+  border-color: #458bc7;
+}
+.pane-title {
+  border-radius: 0;
+  flex: none;
+  justify-content: flex-start;
+  height: 27px;
+  overflow: hidden;
+  background: #111a25;
+  color: #9babbe;
+  font:
+    12px Consolas,
+    monospace;
+  padding: 0 12px;
+}
+.focused .pane-title {
+  background: #17304d;
+  color: #c4e4ff;
+}
+.term-grid:not(.single) .console {
+  inset: 6px 3px 4px 9px;
+}
+.grid-handle {
+  position: absolute;
+  z-index: 4;
+  touch-action: none;
+}
+.grid-handle.x {
+  width: 7px;
+  top: 0;
+  bottom: 0;
+  left: var(--col);
+  transform: translateX(-50%);
+  cursor: col-resize;
+}
+.grid-handle.y {
+  height: 7px;
+  left: 0;
+  right: 0;
+  top: var(--row);
+  transform: translateY(-50%);
+  cursor: row-resize;
+}
+.grid-handle:is(:hover, :active) {
+  background: #58a6ff66;
+}
+.empty-slot {
+  border: 1px dashed #28384d;
+  background: #0c121b;
+  color: #91a5be;
+}
+.layouts {
+  display: flex;
+  gap: 2px;
+  border: 1px solid var(--line);
+  padding: 2px;
+  border-radius: 7px;
+}
+.layouts button {
+  padding: 5px;
+  color: #a4b8cd;
+}
+.tab.sorting {
+  background: #17304d;
+  opacity: 0.8;
+}
+.tab button:first-child {
+  cursor: grab;
+  touch-action: none;
+}
+.pane .finder {
+  max-width: 95%;
+}
+.file-area {
+  max-height: min(48vh, calc(100% - 270px));
+}
+.meta {
+  min-width: 0;
+}
+.meta span {
+  max-width: 25%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+@container (max-width:620px) {
+  .meta {
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 5px 0;
+  }
+  .meta code {
+    width: 65%;
+  }
+  .meta button {
+    padding: 5px;
+  }
+  .layouts {
+    margin-right: auto;
+  }
+  .tabs {
+    gap: 0;
+    padding: 0;
+  }
+  .tabs > button {
+    padding: 6px;
+  }
+}

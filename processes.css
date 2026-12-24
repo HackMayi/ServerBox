@@ -1,0 +1,153 @@
+.snapshot {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--canvas);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.snapshot * {
+  box-sizing: border-box;
+}
+header,
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--surface);
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+header svg,
+b {
+  color: var(--blue);
+}
+strong {
+  font-size: 15px;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+span,
+.grow {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+header span,
+footer,
+.labels {
+  color: var(--muted);
+  font-size: 12px;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  min-height: 32px;
+  padding: 4px 8px;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--blue);
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.list {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.grid {
+  display: grid;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 12px;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  min-height: 38px;
+  background: transparent;
+}
+.labels {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--raised);
+  min-height: 30px;
+}
+.row:hover {
+  background: var(--hover);
+}
+.row[aria-pressed="true"],
+.chosen {
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--blue);
+}
+footer,
+p {
+  margin: 0;
+  padding: 7px 12px;
+  overflow-wrap: anywhere;
+}
+footer,
+aside {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+aside {
+  max-height: 42%;
+  overflow: auto;
+}
+.danger,
+[role="alert"] {
+  color: var(--danger);
+}
+dialog {
+  width: min(375px, 90vw);
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+}
+dialog p {
+  padding: 8px 0;
+}
+dialog .tools {
+  justify-content: flex-end;
+  padding: 8px 0 0;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.42);
+}

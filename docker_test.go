@@ -1,0 +1,83 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"strings"
+	"testing"
+	"text/template"
+)
+
+func TestDockerCommands(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for _, tc := range [][3]string{{"start", id, "docker container start "}, {"restart", id, "docker container restart "}, {"stop", id, "docker container stop "}, {"pull", "registry.example.org:5000/team/api:v1.2", "docker image pull "}, {"pull", "nginx@sha256:" + id, "docker image pull "}, {"remove", "sha256:" + id, "docker image rm "}} {
+		cmd, err := dockerCommand(tc[0], tc[1])
+		if err != nil || cmd != tc[2]+tc[1] {
+			t.Fatal(cmd, err)
+		}
+	}
+	for _, action := range []string{"start", "restart", "stop", "remove", "pull", "exec", "start;id"} {
+		for _, bad := range []string{"", "-f", "--help", "a;id", "a$(id)", "a`id`", "a\n", "a|b", "a b", "a'", "a&b", "../etc", id + "\nwhoami", strings.Repeat("x", 256)} {
+			if cmd, err := dockerCommand(action, bad); cmd != "" || err != dockerInvalid {
+				t.Fatal(action, bad)
+			}
+		}
+	}
+	for _, tc := range [][2]string{{"exec", id}, {"stop", id[:12]}, {"remove", id}, {"start", "nginx"}} {
+		if _, err := dockerCommand(tc[0], tc[1]); err == nil {
+			t.Fatal(tc)
+		}
+	}
+	var a App
+	if _, err := a.DockerInspect("x", "-f"); err != dockerInvalid {
+		t.Fatal(err)
+	}
+	if _, err := a.DockerContainers("missing"); err == nil {
+		t.Fatal("missing session")
+	}
+}
+
+func TestDockerLimits(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	b := &dockerBuffer{limit: 4, cancel: cancel}
+	if _, err := io.Copy(b, io.LimitReader(strings.NewReader("abcd"), 4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(b, io.LimitReader(strings.NewReader("ef"), 2)); err != dockerOverflow || context.Cause(ctx) != dockerOverflow || b.data.String() != "abcd" {
+		t.Fatal(err)
+	}
+	if _, err := dockerRows[DockerContainer]([]byte("{}\ninvalid")); err == nil {
+		t.Fatal("accepted invalid output")
+	}
+	err := dockerFailure("Permission denied SECRET")
+	if strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "无权") {
+		t.Fatal(err)
+	}
+}
+
+func TestDockerProjection(t *testing.T) {
+	for _, cmd := range []string{dockerPS, dockerUsage, dockerImages, dockerInspect} {
+		if strings.Contains(cmd, "sudo") || strings.Contains(cmd, ".Config") || strings.Contains(cmd, ".Env") || strings.Contains(cmd, ".Command") {
+			t.Fatal(cmd)
+		}
+		format := strings.Split(cmd, "'")[1]
+		tpl, err := template.New("format").Funcs(template.FuncMap{"json": func(v any) string { data, _ := json.Marshal(v); return string(data) }}).Parse(format)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cmd != dockerInspect {
+			continue
+		}
+		var out strings.Builder
+		err = tpl.Execute(&out, map[string]any{"Config": map[string]any{"Env": "SECRET"}, "Mounts": []map[string]any{{"Source": "/a\"b", "RW": true, "Extra": "SECRET"}, {"Destination": "/data"}}})
+		if err != nil || strings.Contains(out.String(), "SECRET") {
+			t.Fatal(err)
+		}
+		rows, err := dockerRows[DockerDetail]([]byte(out.String() + "\n"))
+		if err != nil || len(rows) != 1 || len(rows[0].Mounts) != 2 || rows[0].Mounts[0].Source != "/a\"b" {
+			t.Fatal(rows, err)
+		}
+	}
+}

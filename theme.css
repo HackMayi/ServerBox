@@ -1,0 +1,141 @@
+body {
+  --canvas: #0d1117;
+  --terminal: #090d13;
+  --surface: #161b22;
+  --raised: #202c3a;
+  --hover: #273749;
+  --text: #e6edf3;
+  --danger: #ff9595;
+  --warning: #ffcb69;
+  --selected: #183354;
+  --on-accent: #06182c;
+  --cyan: #4ed4ca;
+  --purple: #b39afb;
+}
+html[data-theme="light"] body {
+  color-scheme: light;
+  --canvas: #f4f7fb;
+  --terminal: #fff;
+  --surface: #fff;
+  --raised: #edf2f8;
+  --hover: #dce8f6;
+  --line: #cbd6e3;
+  --text: #192b41;
+  --muted: #52657b;
+  --blue: #095eb5;
+  --green: #06714d;
+  --danger: #b3273a;
+  --warning: #885200;
+  --selected: #dcecff;
+  --on-accent: #fff;
+  --cyan: #006c79;
+  --purple: #7045bc;
+  color: var(--text);
+}
+html[data-theme="light"] {
+  color-scheme: light;
+  & main > aside,
+  & .tabs,
+  & #app > footer,
+  & .pane-title,
+  & .empty-slot {
+    background: var(--canvas);
+  }
+  & .right,
+  & .switches,
+  & .search,
+  & input:not(.xterm-helper-textarea),
+  & select,
+  & dialog,
+  & .tab.active,
+  & .notice,
+  & .finder,
+  & .popup,
+  & .toast,
+  & .cmd {
+    background: var(--surface);
+    color: var(--text);
+  }
+  & .list,
+  & .right,
+  & dialog {
+    scrollbar-color: #aabacf transparent;
+  }
+  & dialog::backdrop {
+    background: #13294755;
+  }
+  & .toast,
+  & .popup,
+  & dialog {
+    box-shadow: 0 12px 35px #172f5224;
+  }
+  & .switches button,
+  & .welcome p,
+  & .welcome small,
+  & .pane-title,
+  & .empty-slot,
+  & .layouts button {
+    color: var(--muted);
+  }
+  & .switches .chosen,
+  & .meta .chosen,
+  & .meta span,
+  & .welcome > svg,
+  & .add,
+  & .selected,
+  & .focused .pane-title,
+  & .tab.sorting {
+    background: var(--selected);
+    color: var(--blue);
+  }
+  & .term-grid:not(.single) .pane,
+  & .meta,
+  & .welcome > svg,
+  & .empty-slot {
+    border-color: var(--line);
+  }
+  & .term-grid:not(.single) .focused {
+    border-color: var(--blue);
+  }
+  & .tab.active button:first-child {
+    color: var(--blue);
+  }
+  & form label {
+    color: var(--text);
+  }
+  & form button:where(:not(.primary, .appearance button)),
+  & .edit,
+  & .track {
+    background: var(--raised);
+  }
+  & form h3 button {
+    background: transparent;
+  }
+  & button:hover,
+  & .popup button:hover {
+    background: var(--hover);
+  }
+  & .meta .prod {
+    background: #fff1f2;
+    border-color: #f5b7c0;
+    color: var(--danger);
+  }
+  & .danger {
+    color: var(--danger);
+  }
+  & .primary,
+  & form button.primary {
+    background: var(--blue);
+    color: var(--on-accent);
+  }
+  & .primary:hover {
+    background: #074d96;
+  }
+  & .chart {
+    background: repeating-linear-gradient(transparent 0 24px, var(--line) 25px);
+  }
+  & ::selection {
+    background: #bfdcff;
+    color: #102944;
+  }
+}

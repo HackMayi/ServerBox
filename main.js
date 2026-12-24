@@ -1,0 +1,10 @@
+import { createApp } from "vue";
+import App from "./App.vue";
+import "@xterm/xterm/css/xterm.css";
+import "./style.css";
+import "./workspace.css";
+import "./panes.css";
+import { startTheme } from "./theme.js";
+import "./theme.css";
+startTheme();
+createApp(App).mount("#app");
