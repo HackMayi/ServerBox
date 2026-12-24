@@ -53,7 +53,7 @@ export function useServerForm({
   function edit(server) {
     clearLogin();
     form.value = server
-      ? { ...server }
+      ? { ...server, JumpID: server.JumpID ?? "" }
       : {
           ID: crypto.randomUUID(),
           Name: "",
@@ -63,6 +63,7 @@ export function useServerForm({
           Group: "默认分组",
           Key: "",
           Favorite: false,
+          JumpID: "",
         };
     pasted.value = "";
     protectedKey.value = encrypted(server?.Key) ? server.Key : "";

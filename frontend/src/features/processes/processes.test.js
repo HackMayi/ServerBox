@@ -75,6 +75,7 @@ async function panel(t, name, App, props) {
       return () => Vue.h("div");
     },
   });
+  app.provide("workspace", { feedback: Vue.ref({ show: t.mock.fn() }) });
   app.mount({});
   await tick();
   t.after(() => app.unmount());

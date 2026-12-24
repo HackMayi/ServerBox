@@ -20,7 +20,7 @@ function registerPanel(panel, handler) {
 </script>
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
-import { computed, ref, watch, onMounted, onBeforeUnmount } from "vue";
+import { computed, inject, ref, watch, onMounted, onBeforeUnmount } from "vue";
 import {
   Upload,
   Download,
@@ -29,6 +29,7 @@ import {
   RotateCcw,
   Ban,
 } from "lucide-vue-next";
+const { feedback } = inject("workspace");
 const props = defineProps({
   id: String,
   dir: String,
@@ -126,10 +127,7 @@ async function invoke(operation, open = false) {
     const result = await operation();
     if (version === epoch && open && result) show();
   } catch (e) {
-    if (version === epoch) {
-      error.value = String(e);
-      show();
-    }
+    if (version === epoch) feedback.value.show("传输操作失败", String(e));
   } finally {
     if (version === epoch) {
       busy.value = false;

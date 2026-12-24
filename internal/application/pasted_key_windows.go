@@ -25,19 +25,26 @@ func (a *Application) ProtectKey(s Server, text string) (string, error) {
 	}
 	data := []byte(strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n")) + "\n")
 	defer clear(data)
-	block, rest := pem.Decode(data)
-	if block == nil || len(rest) != 0 || !strings.HasPrefix(string(data), "-----BEGIN "+block.Type+"-----\n") || !strings.HasSuffix(block.Type, "PRIVATE KEY") {
-		return "", badPaste
-	}
-	defer clear(block.Bytes)
-	if _, err := privateAuth(data, ""); err != nil && err != keyLocked {
-		return "", badPaste
+	if err := validatePrivateKey(data); err != nil {
+		return "", err
 	}
 	cipher, err := dpapi(data, keyEntropy(s), true)
 	if err != nil {
 		return "", errors.New("Windows 无法加密私钥")
 	}
 	return pastedKeyPrefix + base64.StdEncoding.EncodeToString(cipher), nil
+}
+
+func validatePrivateKey(data []byte) error {
+	block, rest := pem.Decode(data)
+	if block == nil || len(rest) != 0 || !strings.HasPrefix(string(data), "-----BEGIN "+block.Type+"-----\n") || !strings.HasSuffix(block.Type, "PRIVATE KEY") {
+		return badPaste
+	}
+	defer clear(block.Bytes)
+	if _, err := privateAuth(data, ""); err != nil && err != keyLocked {
+		return badPaste
+	}
+	return nil
 }
 
 func unlockKey(s Server) ([]byte, error) {

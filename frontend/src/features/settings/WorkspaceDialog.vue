@@ -2,15 +2,13 @@
 import ServerForm from "../servers/ServerForm.vue";
 import CredentialForm from "../servers/CredentialForm.vue";
 import SettingsPanel from "./SettingsPanel.vue";
+import KeyManager from "./KeyManager.vue";
 import { inject } from "vue";
 const {
   ref,
   X,
-  Pencil,
   Trash2,
   localStorage,
-  servers,
-  filter,
   modal,
   page,
   form,
@@ -19,43 +17,34 @@ const {
   testing,
   command,
   commands,
-  encrypted,
-  keys,
   titles,
   hide,
-  edit,
   submit,
   close,
 } = inject("workspace");
 </script>
 <template>
-  <dialog ref="modal" @cancel.prevent="!testing && hide()">
+  <dialog
+    ref="modal"
+    :class="{ 'server-dialog': page === 'edit' }"
+    :aria-label="titles[page]"
+    @cancel.prevent="!testing && hide()"
+  >
     <form @submit.prevent="submit($event.submitter?.value)">
       <h3>
         {{ titles[page]
-        }}<button type="button" :disabled="testing" @click="hide"><X /></button>
+        }}<button
+          type="button"
+          aria-label="关闭"
+          :disabled="testing"
+          @click="hide"
+        >
+          <X />
+        </button>
       </h3>
       <ServerForm v-if="page === 'edit'" />
       <CredentialForm v-if="page === 'credential'" />
-      <template v-if="page === 'keys'"
-        ><small
-          >点击服务器名称可以更换密钥。粘贴的私钥已加密，不显示正文。</small
-        >
-        <p v-if="!servers.some((s) => s.Key)">尚未关联密钥</p>
-        <div v-for="s in servers.filter((s) => encrypted(s.Key))" :key="s.ID">
-          已加密私钥
-          <button type="button" @click="edit(s)">{{ s.Name }}</button>
-        </div>
-        <div v-for="k in keys" :key="k">
-          <code>{{ k }}</code><button
-            type="button"
-            v-for="s in servers.filter((s) => s.Key === k)"
-            :key="s.ID"
-            @click="edit(s)"
-          >
-            {{ s.Name }} <Pencil />
-          </button></div
-      ></template>
+      <KeyManager v-if="page === 'keys'" />
       <SettingsPanel v-if="page === 'settings'" />
       <template v-if="page === 'commands'"
         ><div v-for="(c, i) in commands" :key="i" class="row">
@@ -92,3 +81,31 @@ const {
     </form>
   </dialog>
 </template>
+<style scoped>
+.server-dialog {
+  width: min(580px, calc(100vw - 24px));
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+.server-dialog form {
+  max-height: calc(92vh - 2px);
+  gap: 0;
+  color: var(--text);
+}
+.server-dialog h3 {
+  flex: none;
+  justify-content: space-between;
+  padding: 13px 20px;
+  border-bottom: var(--border);
+  font-size: 17px;
+}
+.server-dialog h3 button {
+  padding: 8px;
+  color: var(--muted);
+}
+.server-dialog h3 button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+</style>

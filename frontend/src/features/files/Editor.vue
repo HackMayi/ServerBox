@@ -2,6 +2,7 @@
 import { api as bridgeApi } from "../../bridge/client.ts";
 import {
   computed,
+  inject,
   ref,
   nextTick,
   onMounted,
@@ -16,6 +17,7 @@ const props = defineProps({
   path: { type: String, required: true },
 });
 const emit = defineEmits(["close", "saved"]);
+const { feedback } = inject("workspace");
 // Keep this buffer bound to the target it opened, even if the active tab changes.
 const { id, path } = props;
 const dialog = ref(null),
@@ -142,7 +144,7 @@ async function save() {
     backup.value = doc.backup;
     emit("saved", path, doc.backup);
   } catch (e) {
-    error.value = `保存失败 · ${e}`;
+    if (!disposed) feedback.value.show("保存远程文件失败", String(e));
   } finally {
     busy.value = "";
     await nextTick();

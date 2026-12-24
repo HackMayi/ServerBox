@@ -70,6 +70,7 @@ async function setup(t, overrides = {}) {
   );
   const bindings = {
     ...imports,
+    inject: () => ({ feedback: Vue.ref({ show: t.mock.fn() }) }),
     bridgeApi: App,
     window: { go: { main: { App } } },
     onBeforeUnmount: (fn) => (cleanup = fn),

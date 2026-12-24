@@ -5,18 +5,23 @@ const dialog = ref(),
   title = ref(""),
   detail = ref(""),
   success = ref(false);
-let focusAfter;
-async function show(heading, message, ok = false, target) {
-  title.value = heading;
-  detail.value = message;
-  success.value = ok;
-  focusAfter = target;
-  await nextTick();
-  dialog.value.showModal();
+const queue = [];
+function show(heading, message, ok = false, target) {
+  queue.push({ heading, message, ok, target });
+  if (queue.length === 1) return present();
 }
-function restoreFocus() {
-  focusAfter?.focus();
-  focusAfter = undefined;
+async function present() {
+  const current = queue[0];
+  title.value = current.heading;
+  detail.value = current.message;
+  success.value = current.ok;
+  await nextTick();
+  dialog.value?.showModal();
+}
+function onClose() {
+  const current = queue.shift();
+  current?.target?.focus();
+  if (queue.length) present();
 }
 defineExpose({ show });
 </script>
@@ -26,7 +31,7 @@ defineExpose({ show });
     class="feedback"
     aria-labelledby="feedback-title"
     aria-describedby="feedback-detail"
-    @close="restoreFocus"
+    @close="onClose"
   >
     <div class="result" :class="{ success }">
       <component :is="success ? CircleCheck : CircleAlert" aria-hidden="true" />
@@ -75,7 +80,12 @@ p {
 }
 button {
   margin: 22px 0 0 auto;
+  min-height: 44px;
   display: flex;
   min-width: 80px;
+}
+button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
 }
 </style>

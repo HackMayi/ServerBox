@@ -51,6 +51,7 @@ export interface AppAPI {
   CheckProductUpdate(): Promise<ProductUpdate>;
   DownloadProductUpdate(confirmed: boolean): Promise<ProductDownload>;
   OpenUpdateDownload(): Promise<void>;
+  InstallProductUpdate(confirmed: boolean): Promise<void>;
   NewWorkspaceWindow(): Promise<ProductStatus>;
   OperationScripts(): Promise<OperationScript[]>;
   SaveOperationScript(script: OperationScript): Promise<OperationScript>;
@@ -159,6 +160,15 @@ export interface AppAPI {
     version: string,
   ): Promise<EditorDocument>;
   BackupExport(commands: string[]): Promise<boolean>;
+  BackupExportEncrypted(
+    commands: string[],
+    passphrase: string,
+    includeKeyFiles: boolean,
+  ): Promise<boolean>;
+  BackupOpenEncrypted(
+    passphrase: string,
+    commands: string[],
+  ): Promise<BackupPreview | null>;
   BackupHistory(): Promise<string[]>;
   BackupOpen(history: string, commands: string[]): Promise<BackupPreview>;
   BackupRestore(

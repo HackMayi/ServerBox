@@ -1,6 +1,6 @@
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
-import { computed, ref, watch, onBeforeUnmount } from "vue";
+import { computed, inject, ref, watch, onBeforeUnmount } from "vue";
 import {
   Boxes,
   RefreshCw,
@@ -12,6 +12,7 @@ import {
   Container,
   Network,
 } from "lucide-vue-next";
+const { feedback } = inject("workspace");
 const props = defineProps({ id: String, active: Boolean, server: Object });
 const emit = defineEmits(["logs", "shell"]);
 const api = () => bridgeApi;
@@ -41,7 +42,6 @@ const tab = ref(0),
 const loading = ref(false),
   busy = ref(""),
   error = ref(""),
-  notice = ref(""),
   updated = ref(""),
   statsMessage = ref("");
 const selected = ref(""),
@@ -119,7 +119,6 @@ watch(
       image.value =
       error.value =
       busy.value =
-      notice.value =
       updated.value =
       statsMessage.value =
         "";
@@ -199,7 +198,6 @@ async function execute() {
   clearTimeout(timer);
   request++;
   loading.value = false;
-  notice.value = "";
   error.value = "";
   let count = 0;
   try {
@@ -209,11 +207,18 @@ async function execute() {
       if (key !== epoch) return;
       count++;
     }
-    notice.value = `${job.name} · 已${verbs[job.action]}（${count}）`;
+    feedback.value.show(
+      "Docker 操作完成",
+      `${job.name} · 已${verbs[job.action]}（${count}）`,
+      true,
+    );
     if (job.action === "pull") image.value = "";
   } catch (e) {
     if (key === epoch)
-      notice.value = `${verbs[job.action]}失败（已完成 ${count}/${job.targets.length}）· ${String(e)}`;
+      feedback.value.show(
+        `${verbs[job.action]}失败`,
+        `已完成 ${count}/${job.targets.length} · ${String(e)}`,
+      );
   } finally {
     if (key === epoch) {
       busy.value = "";
@@ -286,8 +291,8 @@ async function execute() {
           }}
           <span v-if="tab === 0">{{ statsMessage }}</span>
         </div>
-        <div v-if="busy || notice" class="feedback" role="status">
-          {{ busy || notice }}
+        <div v-if="busy" class="feedback" role="status">
+          {{ busy }}
         </div>
         <div v-if="error" class="warning" role="alert">
           {{ error }} {{ updated ? "· 当前显示上次结果" : "" }}

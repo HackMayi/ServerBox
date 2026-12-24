@@ -12,7 +12,7 @@ func TestWailsPromotedMethodContract(t *testing.T) {
 	if typ.Elem().String() != "main.App" {
 		t.Fatal(typ)
 	}
-	expected := []string{"AddTunnel", "AlertCheck", "AlertDesktop", "BackupExport", "BackupHistory", "BackupOpen", "BackupRestore", "Close", "CloseToTray", "Connect", "ContainerShell", "DeleteTunnel", "DockerAction", "DockerContainers", "DockerImages", "DockerInspect", "DockerStats", "EditorOpen", "EditorSave", "Forget", "Input", "Latency", "ListPorts", "ListProcesses", "ListServices", "ListTunnels", "Metrics", "Open", "PickKey", "ProcessArgs", "ProtectKey", "Read", "ReadLogs", "ReadServiceLogs", "RememberLogin", "Resize", "SFTPCreate", "SFTPDelete", "SFTPDownload", "SFTPDownloadBatch", "SFTPHome", "SFTPList", "SFTPRename", "SFTPTaskAction", "SFTPTasks", "SFTPUpload", "SFTPUploadBatch", "SFTPUploadDrop", "Save", "SaveLogs", "Servers", "ServiceAction", "ServiceConfig", "SetCloseToTray", "SignalProcess", "StartLogs", "StartServiceLogs", "StartTunnel", "StopLogs", "StopServiceLogs", "StopTunnel"}
+	expected := []string{"AddTunnel", "AlertCheck", "AlertDesktop", "BackupExport", "BackupExportEncrypted", "BackupHistory", "BackupOpen", "BackupOpenEncrypted", "BackupRestore", "Close", "CloseToTray", "Connect", "ContainerShell", "DeleteTunnel", "DockerAction", "DockerContainers", "DockerImages", "DockerInspect", "DockerStats", "EditorOpen", "EditorSave", "Forget", "Input", "InstallProductUpdate", "Latency", "ListPorts", "ListProcesses", "ListServices", "ListTunnels", "Metrics", "Open", "PickKey", "ProcessArgs", "ProtectKey", "Read", "ReadLogs", "ReadServiceLogs", "RememberLogin", "Resize", "SFTPCreate", "SFTPDelete", "SFTPDownload", "SFTPDownloadBatch", "SFTPHome", "SFTPList", "SFTPRename", "SFTPTaskAction", "SFTPTasks", "SFTPUpload", "SFTPUploadBatch", "SFTPUploadDrop", "Save", "SaveLogs", "Servers", "ServiceAction", "ServiceConfig", "SetCloseToTray", "SignalProcess", "StartLogs", "StartServiceLogs", "StartTunnel", "StopLogs", "StopServiceLogs", "StopTunnel"}
 	for _, name := range expected {
 		method, ok := typ.MethodByName(name)
 		if !ok || !reflect.ValueOf(a).MethodByName(name).IsValid() {
@@ -33,7 +33,7 @@ func TestWailsPromotedMethodContract(t *testing.T) {
 			}
 		}
 	}
-	if len(expected) != 61 {
+	if len(expected) != 64 {
 		t.Fatal(len(expected))
 	}
 }

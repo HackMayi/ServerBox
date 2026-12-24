@@ -40,6 +40,13 @@ const base = {
   Key: "",
   Favorite: false,
 };
+test("新建服务器和未设置跳板的旧配置默认选中直接连接", (t) => {
+  const f = setup(t);
+  f.edit();
+  assert.equal(f.form.value.JumpID, "");
+  f.edit(base);
+  assert.equal(f.form.value.JumpID, "");
+});
 test("Agent 编辑保存保留跳板且不传递密码", async (t) => {
   const f = setup(t);
   f.edit({ ...base, AuthMode: "agent", JumpID: "jump" });

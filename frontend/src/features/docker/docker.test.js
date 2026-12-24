@@ -59,7 +59,9 @@ test("模拟 SSH 会话、事件、取消和确认", async (t) => {
   const scope = Vue.effectScope();
   t.after(() => scope.stop());
   let cleanup;
+  const show = t.mock.fn();
   const bindings = {
+    inject: () => ({ feedback: Vue.ref({ show }) }),
     computed: Vue.computed,
     ref: Vue.ref,
     watch: Vue.watch,
@@ -100,6 +102,8 @@ test("模拟 SSH 会话、事件、取消和确认", async (t) => {
   vm.ask("restart", "web", [container]);
   await vm.execute();
   assert.deepEqual(calls, [["session", "restart", container.ID]]);
+  assert.equal(show.mock.callCount(), 1);
+  assert.equal(show.mock.calls[0].arguments[2], true);
   await new Promise((resolve) => setImmediate(resolve));
   const render = Vue.compile(descriptor.template.content);
   let tree;

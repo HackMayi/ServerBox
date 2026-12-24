@@ -51,12 +51,26 @@ func TestProductDownloadOffline(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if requests != 2 || !result.ManualInstall || result.Installer == "" {
+			if requests != 2 || result.ManualInstall || result.Installer == "" {
 				t.Fatal(result)
 			}
 			setup, err := os.ReadFile(result.Installer)
 			if err != nil || string(setup) != "MZtest" {
 				t.Fatal(err)
+			}
+			file, err := verifiedInstaller(result.Archive, a.product().installerHash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(result.Installer, []byte("tampered"), 0600); err == nil {
+				t.Error("verified installer was writable")
+			}
+			file.Close()
+			if err := os.WriteFile(result.Installer, []byte("tampered"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := verifiedInstaller(result.Archive, a.product().installerHash); err == nil {
+				t.Fatal("modified installer accepted")
 			}
 			if filepath.Dir(result.Archive) != result.Directory {
 				t.Fatal(result)
@@ -66,7 +80,13 @@ func TestProductDownloadOffline(t *testing.T) {
 }
 func TestProductActiveSSHBlocksUpdateAction(t *testing.T) {
 	a := New(t.TempDir())
+	if err := a.InstallProductUpdate(false); err == nil {
+		t.Fatal("missing confirmation")
+	}
 	a.sessions.Store("fake-session", nil)
+	if err := a.InstallProductUpdate(true); err == nil || !strings.Contains(err.Error(), "SSH") {
+		t.Fatal(err)
+	}
 	if err := a.OpenUpdateDownload(); err == nil || !strings.Contains(err.Error(), "SSH") {
 		t.Fatal(err)
 	}

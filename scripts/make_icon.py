@@ -1,28 +1,46 @@
 """Regenerate the shared WebView icon and Go resource on Windows x64."""
 import os
 from pathlib import Path
-from struct import pack
+from struct import pack, unpack_from
 import subprocess
 from tempfile import TemporaryDirectory
 import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
-SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+SIZES = (16, 20, 24, 28, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256)
+ICO = ROOT / 'frontend/src/shared/assets/serverbox.ico'
+SYSO = ROOT / 'icon_windows_amd64.syso'
 
 
-def pixel(x, y):
-    # Rounded blue chassis, three rack units and cyan status lights on a 32-unit grid.
-    if max(abs(x - 16) - 9, 0)**2 + max(abs(y - 16) - 9, 0)**2 > 49:
+def rounded(x, y, half_width, half_height, radius):
+    dx = max(abs(x) - half_width + radius, 0)
+    dy = max(abs(y) - half_height + radius, 0)
+    return dx*dx + dy*dy <= radius*radius
+
+
+def pixel(x, y, small):
+    if not rounded(x-16, y-16, 16, 16, 7):
         return (0, 0, 0, 0)
-    dy = min(abs(y - row) for row in (8, 16, 24))
-    if max(abs(x - 16) - 9, 0)**2 + max(dy - 1, 0)**2 <= 4:
-        if (x - 9)**2 + dy**2 < 2.56:
-            return (0, 156, 205, 255)
-        if 18 <= x < 24 and dy < 1:
-            return (36, 90, 185, 255)
-        return (241, 250, 255, 255)
+    if rounded(x-16, y-12, 12, 8, 3.5):
+        # Mirror one diagonal stroke about the prompt's centre line.
+        dy = abs(y-12)
+        along = min(4, max(0, (x-14-dy) / -2))
+        if (x-14+along)**2 + (dy-along)**2 <= (2 if small else 1.75)**2:
+            return (255, 255, 255, 255)
+        if rounded(x-21, y-15, 3, 1 if small else 1.5, 1):
+            return (77, 255, 214, 255)
+        return (8, 19 + int(y), 53 + int(y), 255)
+    if rounded(x-16, y-25, 12, 3, 2.5):
+        if (x-9)**2 + (y-25)**2 <= (1.65 if small else 1.5)**2:
+            return (0, 125, 123, 255)
+        # Merge the vents into one slot below 32 px.
+        if small and rounded(x-21, y-25, 3, 1, 1):
+            return (13, 48, 102, 255)
+        if not small and any(rounded(x-c, y-25, .85, 1.5, .8) for c in (18, 21, 24)):
+            return (13, 48, 102, 255)
+        return (232, 249, 255, 255)
     t = (x + y * 2) / 96
-    return (int(28 - 12*t), int(163 - 107*t), int(255 - 79*t), 255)
+    return (int(20 + 24*t), int(201 - 147*t), int(255 - 45*t), 255)
 
 
 def chunk(tag, data):
@@ -30,13 +48,14 @@ def chunk(tag, data):
 
 
 def png(size):
-    scale = 4
+    scale = 8 if size < 32 else 4
+    small = size < 32
     step = 32 / (size * scale)
     rows = bytearray()
     for y in range(size):
         rows.append(0)
         for x in range(size):
-            samples = [pixel((x*scale + i + .5)*step, (y*scale + j + .5)*step)
+            samples = [pixel((x*scale + i + .5)*step, (y*scale + j + .5)*step, small)
                        for i in range(scale) for j in range(scale)]
             opaque = [p for p in samples if p[3]]
             if not opaque:
@@ -73,8 +92,17 @@ def build():
         symbols = int.from_bytes(obj[8:12], 'little')
         if obj[symbols:symbols+8] == b'@comp.id':
             obj[symbols+12:symbols+14] = pack('<h', -2)
-        (ROOT / 'frontend/src/shared/assets/serverbox.ico').write_bytes(directory + images)
-        (ROOT / 'icon_windows_amd64.syso').write_bytes(obj)
+        # cvtres embeds the temporary directory and local SDK paths in CodeView.
+        # Clear only the discardable debug payload, preserving all COFF offsets.
+        obj[4:8] = bytes(4)  # COFF timestamp
+        sections, = unpack_from('<H', obj, 2)
+        for header in range(20, 20 + 40 * sections, 40):
+            if obj[header:header+8] == b'.debug$S':
+                length, offset = unpack_from('<II', obj, header + 16)
+                obj[offset:offset+length] = bytes(length)
+        for target, data in ((ICO, directory + images), (SYSO, obj)):
+            if not target.exists() or target.read_bytes() != data:
+                target.write_bytes(data)
 
 
 if __name__ == '__main__':

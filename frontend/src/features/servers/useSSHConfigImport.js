@@ -33,7 +33,7 @@ export function useSSHConfigImport({ api, servers, notify }) {
       ]);
       preview.value = null;
       selected.value = [];
-      notify("SSH Config 已导入，关联跳板已一并保存");
+      notify("SSH Config 已导入，关联跳板已一并保存", true);
     } catch (e) {
       error.value = String(e);
     } finally {

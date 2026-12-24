@@ -156,6 +156,9 @@ func TestProductProfileLocksAndIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
+	if otherWorkspaceOpen(root) {
+		t.Fatal("main workspace blocked itself")
+	}
 	if _, unlock, err := OpenProductProfile(root, ""); err == nil {
 		unlock()
 		t.Fatal("profile opened twice")
@@ -181,6 +184,9 @@ func TestProductProfileLocksAndIDs(t *testing.T) {
 			t.Fatal(err)
 		}
 		slots = append(slots, unlock)
+	}
+	if !otherWorkspaceOpen(root) {
+		t.Fatal("update allowed with other workspaces open")
 	}
 	id := strings.Repeat("b", 32)
 	os.MkdirAll(filepath.Join(root, "workspaces", id), 0700)

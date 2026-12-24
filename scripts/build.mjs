@@ -26,6 +26,7 @@ function run(cmd, args) {
   if (r.error) throw r.error;
   if (r.status !== 0) process.exit(r.status ?? 1);
 }
+run("python", ["scripts/make_icon.py"]);
 run(process.execPath, ["node_modules/vite/bin/vite.js", "build"]);
 run("go", [
   "build",

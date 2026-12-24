@@ -45,6 +45,8 @@ test("备份工作区编译、确认和单次双参数事件", async (t) => {
   const { default: component } = await import(
     "data:text/javascript," + encodeURIComponent(source)
   );
+  const exports = [],
+    imports = [];
   const calls = [],
     events = [],
     servers = [{ ID: "fresh" }],
@@ -54,6 +56,14 @@ test("备份工作区编译、确认和单次双参数事件", async (t) => {
       main: {
         App: {
           BackupHistory: async () => [],
+          BackupExportEncrypted: async (...args) => {
+            exports.push(args);
+            return true;
+          },
+          BackupOpenEncrypted: async (...args) => {
+            imports.push(args);
+            return { Token: "encrypted" };
+          },
           BackupOpen: async () => ({ Token: "preview" }),
           BackupRestore: async (...args) => {
             calls.push(args);
@@ -76,6 +86,10 @@ test("备份工作区编译、确认和单次双参数事件", async (t) => {
     commands: [],
     onRestored: (...args) => events.push(args),
   });
+  const results = [];
+  app.provide("workspace", {
+    feedback: { value: { show: (...args) => results.push(args) } },
+  });
   app.mount({});
   t.after(() => app.unmount());
   const state = app._instance.setupState;
@@ -94,4 +108,26 @@ test("备份工作区编译、确认和单次双参数事件", async (t) => {
   await settle();
   assert.deepEqual(calls, [["preview", "merge", []]]);
   assert.deepEqual(events, [[servers, commands]]);
+  state.chooseTransfer("export");
+  state.phrase = "test phrase 123";
+  state.transferFile();
+  await settle();
+  assert.equal(exports.length, 0);
+  assert.equal(results.length, 2);
+  assert.equal(results[0][2], true);
+  assert.match(results[1][1], /不一致/);
+  state.repeated = state.phrase;
+  state.transferFile();
+  await settle();
+  assert.deepEqual(exports, [[[], "test phrase 123", false]]);
+  assert.equal(state.phrase, "");
+  state.chooseTransfer("import");
+  state.phrase = "test phrase 123";
+  state.transferFile();
+  await settle();
+  assert.deepEqual(imports, [["test phrase 123", []]]);
+  assert.equal(state.preview.Token, "encrypted");
+  assert.equal(state.confirmed, false);
+  assert.equal(state.phrase, "");
+  assert.equal(calls.length, 1);
 });

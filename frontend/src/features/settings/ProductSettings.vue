@@ -1,30 +1,25 @@
 <script setup>
-import { ref, watch } from "vue";
+import { inject, ref, watch } from "vue";
+import { api } from "../../bridge/client.ts";
 import { Download, RefreshCw, PanelsTopLeft } from "lucide-vue-next";
 
 const props = defineProps({ active: { type: Boolean, default: false } });
-const emit = defineEmits(["notify"]);
+const { feedback } = inject("workspace");
 const status = ref(null);
 const update = ref(null);
 const downloaded = ref(null);
 const busy = ref(false);
-const message = ref("");
-const error = ref("");
-const confirmDownload = ref(false);
+const confirmDownload = ref(null);
 
-import { api } from "../../bridge/client.ts";
-async function call(name, ...args) {
-  return api[name](...args);
-}
-async function run(action) {
+async function run(title, action) {
   if (busy.value) return;
+  const target = document.activeElement;
   busy.value = true;
-  error.value = "";
   try {
-    await action();
+    const message = await action();
+    if (message) feedback.value.show(title, message, true, target);
   } catch (e) {
-    error.value = String(e?.message || e);
-    emit("notify", { message: error.value, error: true });
+    feedback.value.show(`${title}失败`, String(e?.message || e), false, target);
   } finally {
     busy.value = false;
   }
@@ -33,52 +28,49 @@ watch(
   () => props.active,
   (active) => {
     if (active)
-      run(async () => {
-        status.value = await call("ProductSettings");
+      run("读取更新设置", async () => {
+        status.value = await api.ProductSettings();
       });
   },
   { immediate: true },
 );
 function savePreference(event) {
   const enabled = event.target.checked;
-  run(async () => {
-    await call("SetProductSettings", { autoCheckUpdates: enabled });
+  event.target.checked = status.value.preferences.autoCheckUpdates;
+  run("保存更新设置", async () => {
+    await api.SetProductSettings({ autoCheckUpdates: enabled });
     status.value.preferences.autoCheckUpdates = enabled;
-    message.value = "启动检查偏好已保存，下次启动生效。";
+    return "启动检查偏好已保存，下次启动生效。";
   });
 }
 function check() {
-  run(async () => {
-    update.value = await call("CheckProductUpdate");
+  run("检查更新", async () => {
+    update.value = await api.CheckProductUpdate();
     downloaded.value = null;
-    confirmDownload.value = false;
-    message.value = update.value.available
+    return update.value.available
       ? `发现版本 ${update.value.version}，下载需要确认。`
       : "当前已是最新稳定版本。";
-    emit("notify", { message: message.value, error: false });
   });
 }
 function download() {
-  run(async () => {
-    downloaded.value = await call("DownloadProductUpdate", true);
-    confirmDownload.value = false;
-    message.value = "下载和 SHA-256 校验完成。请打开目录后手动安装。";
-    emit("notify", { message: message.value, error: false });
+  confirmDownload.value.close();
+  run("下载更新", async () => {
+    downloaded.value = await api.DownloadProductUpdate(true);
+    return "下载和 SHA-256 校验完成。";
   });
 }
 function openDirectory() {
-  run(async () => {
-    await call("OpenUpdateDownload");
-    message.value =
-      "已请求打开下载目录。请退出所有 ServerBox 工作区，手动运行安装器，完成后重新启动。";
+  run("打开下载目录", async () => {
+    await api.OpenUpdateDownload();
+    return downloaded.value?.installer
+      ? "已请求打开下载目录。请退出所有 ServerBox 工作区，手动运行安装器，完成后重新启动。"
+      : "已请求打开下载目录。请将 ZIP 解压到新目录后运行。";
   });
 }
 function newWorkspace() {
-  run(async () => {
-    await call("NewWorkspaceWindow");
-    message.value =
-      "已启动独立进程工作区；服务器配置为创建时快照，之后不自动同步。";
-    emit("notify", { message: message.value, error: false });
+  run("新建独立工作区", async () => {
+    await api.NewWorkspaceWindow();
+    return "已启动独立工作区。服务器配置为创建时的快照，之后不自动同步。";
   });
 }
 </script>
@@ -115,17 +107,21 @@ function newWorkspace() {
         v-if="update?.available && !downloaded"
         type="button"
         :disabled="busy"
-        @click="confirmDownload = true"
+        @click="confirmDownload.showModal()"
       >
         <Download aria-hidden="true" />下载 v{{ update.version }}
       </button>
     </div>
-    <div v-if="confirmDownload" class="confirmation">
-      <strong>确认下载更新？</strong>
-      <small
+    <dialog
+      ref="confirmDownload"
+      aria-labelledby="download-title"
+      aria-describedby="download-detail"
+    >
+      <strong id="download-title">确认下载 v{{ update?.version }}？</strong>
+      <small id="download-detail"
         >约
         {{ Math.ceil((update?.size || 0) / 1048576) }}
-        MB。校验后仅保存文件；这是手动安装流程，不会静默替换程序。</small
+        MB。下载完成后，可自行选择安装时间。</small
       >
       <div class="actions">
         <button type="button" :disabled="busy" @click="download">
@@ -133,23 +129,32 @@ function newWorkspace() {
         ><button
           type="button"
           :disabled="busy"
-          @click="confirmDownload = false"
+          @click="confirmDownload.close()"
         >
           取消
         </button>
       </div>
-    </div>
+    </dialog>
     <div v-if="downloaded" class="confirmation">
-      <strong>校验完成 · 等待手动安装</strong>
-      <small>{{
+      <strong>v{{ update.version }} 已就绪</strong>
+      <template v-if="!downloaded.manualInstall">
+        <small
+          >请保存工作、断开 SSH
+          并退出其他工作区。确认后将退出程序，自动安装并重新打开主工作区。便携版将转为安装版。</small
+        >
+        <button
+          type="button"
+          :disabled="busy"
+          @click="run('安装更新', () => api.InstallProductUpdate(true))"
+        >
+          安装更新并重启
+        </button>
+      </template>
+      <small v-else>{{
         downloaded.installer
-          ? "打开目录，退出全部工作区后运行 ServerBox-setup.exe，安装后重新启动。"
-          : "此版本仅提供便携 ZIP，请解压到新目录手动运行，或从官方发布页获取安装器。"
+          ? "请在主工作区执行自动更新，或退出所有窗口后手动运行安装器。"
+          : "此版本仅提供便携 ZIP，请解压到新目录后运行。"
       }}</small>
-      <small
-        >当前工作区有活动 SSH
-        时会阻止打开更新目录。其他工作区的连接也须手动断开。</small
-      >
       <button type="button" :disabled="busy" @click="openDirectory">
         打开下载目录，手动安装
       </button>
@@ -169,8 +174,6 @@ function newWorkspace() {
       </button>
     </div>
     <p v-if="busy" role="status">正在处理，请稍候…</p>
-    <p v-if="error" class="danger" role="alert">{{ error }}</p>
-    <p v-else-if="message" role="status">{{ message }}</p>
   </section>
 </template>
 
@@ -228,6 +231,17 @@ button:disabled {
 button svg {
   width: 16px;
   height: 16px;
+}
+dialog {
+  width: min(390px, 90vw);
+  background: var(--surface);
+  color: var(--text);
+}
+dialog small {
+  margin-block: 12px 20px;
+}
+dialog .actions {
+  justify-content: flex-end;
 }
 .confirmation,
 .workspace {

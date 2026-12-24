@@ -305,7 +305,8 @@ func (a *Application) downloadProductRelease(ctx context.Context, client *http.C
 	}
 	p.Lock()
 	p.download = archive
+	p.installerHash = sha256.Sum256(setup)
 	p.Unlock()
 	ok = true
-	return ProductDownload{dir, archive, installer, true}, nil
+	return ProductDownload{dir, archive, installer, installer == "" || p.workspace != ""}, nil
 }

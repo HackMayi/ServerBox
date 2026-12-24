@@ -1,6 +1,7 @@
 <script setup>
 import {
   computed,
+  inject,
   nextTick,
   onBeforeUnmount,
   onActivated,
@@ -8,6 +9,13 @@ import {
   ref,
   watch,
 } from "vue";
+import {
+  Activity,
+  FileCode2,
+  ListChecks,
+  Plus,
+  SquareTerminal,
+} from "lucide-vue-next";
 import { automationApi as api } from "./api.ts";
 import {
   buildRequest,
@@ -21,9 +29,9 @@ const props = defineProps({
   servers: { type: Array, default: () => [] },
   active: Boolean,
 });
+const { feedback } = inject("workspace");
 const section = ref("batch"),
   error = ref(""),
-  notice = ref(""),
   busy = ref(false);
 const scripts = ref([]),
   tasks = ref([]),
@@ -91,11 +99,10 @@ async function action(work) {
   if (busy.value) return;
   busy.value = true;
   error.value = "";
-  notice.value = "";
   try {
     await work();
   } catch (e) {
-    error.value = textError(e);
+    if (!disposed) feedback.value.show("操作失败", textError(e));
   } finally {
     busy.value = false;
   }
@@ -163,7 +170,7 @@ function saveScript() {
     });
     edit(saved);
     await reload();
-    notice.value = "脚本已保存在本地，尚未执行。";
+    feedback.value.show("保存成功", "脚本已保存在本地，尚未执行。", true);
   });
 }
 function prepare() {
@@ -221,7 +228,7 @@ function enableMonitoring() {
       Enabled: true,
     });
     await reload();
-    notice.value = "长期监控已明确开启；客户端和所选会话须持续在线。";
+    feedback.value.show("长期监控已开启", "客户端和所选会话须持续在线。", true);
   });
 }
 function toggleRule(rule) {
@@ -254,42 +261,44 @@ async function readHistory(older = false) {
   <div class="automation-center">
     <header class="automation-heading">
       <div>
-        <span class="eyebrow">AUTOMATION / V1.7</span>
         <h1>自动化中心</h1>
-        <p>由你选择目标、审核脚本并启动。后台任务独立于页面运行。</p>
+        <p>选择目标并审核脚本后再执行。离开此页后，任务会继续在后台运行。</p>
       </div>
-      <span class="online-count"
-        >{{ targets.length }} 在线会话 / {{ servers.length }} 台配置</span
-      >
+      <div class="online-count" :class="{ connected: targets.length }">
+        <span>{{ targets.length }} 个在线会话</span>
+        <span>已配置 {{ servers.length }} 台服务器</span>
+      </div>
     </header>
     <nav aria-label="自动化功能" class="automation-tabs">
       <button
         v-for="item in [
-          ['batch', '批量操作与脚本'],
-          ['tasks', '任务与结果'],
-          ['history', '长期监控'],
+          ['batch', '批量操作与脚本', SquareTerminal],
+          ['tasks', '任务与结果', ListChecks],
+          ['history', '长期监控', Activity],
         ]"
         :key="item[0]"
         :aria-pressed="section === item[0]"
         @click="section = item[0]"
       >
-        {{ item[1] }}
+        <component :is="item[2]" aria-hidden="true" />{{ item[1] }}
       </button>
     </nav>
     <p v-if="error" role="alert" class="automation-error">{{ error }}</p>
-    <p v-if="notice" role="status" class="automation-notice">{{ notice }}</p>
     <div v-show="section === 'batch'" class="automation-grid">
       <aside class="automation-card">
         <div class="card-heading">
           <h2>本地脚本库</h2>
-          <button @click="edit(null)">新建</button>
+          <button @click="edit(null)"><Plus aria-hidden="true" />新建</button>
         </div>
         <p class="muted">
-          最多100项，每项正文64KiB。保存、选择或编辑均不会执行。
+          已保存 {{ scripts.length }} / 100 个脚本，每个上限 64
+          KiB。选择、编辑或保存脚本均不会执行。
         </p>
-        <p v-if="!scripts.length" class="empty">
-          还没有脚本。从右侧编写并保存。
-        </p>
+        <div v-if="!scripts.length" class="empty library-empty">
+          <FileCode2 aria-hidden="true" />
+          <strong>暂无本地脚本</strong>
+          编写并保存脚本后，可在这里复用。
+        </div>
         <div
           v-for="s in scripts"
           :key="s.ID"
@@ -607,28 +616,42 @@ async function readHistory(older = false) {
 .automation-center {
   height: 100%;
   overflow: auto;
-  padding: 24px;
-  color: var(--text, #d8e0ec);
-  background: var(--bg, #141920);
+  container-type: inline-size;
+  padding: clamp(14px, 2vw, 28px);
+  color: var(--text);
+  background: var(--canvas);
   font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .automation-heading {
   display: flex;
   justify-content: space-between;
-  gap: 20px;
+  gap: 12px;
   align-items: center;
-}
-.eyebrow {
-  font:
-    11px ui-monospace,
-    Consolas,
-    monospace;
-  letter-spacing: 2px;
-  color: var(--accent, #59c8bb);
+  height: auto;
+  padding: 0;
+  font: inherit;
+  background: transparent;
+  border: none;
 }
 h1 {
-  font-size: 25px;
-  margin: 8px 0;
+  font-size: 23px;
+  line-height: 1.3;
+  margin: 0 0 5px;
+}
+.automation-heading p {
+  margin: 0;
+}
+aside.automation-card {
+  display: block;
+  width: auto;
+  align-self: start;
+}
+h2 small {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--blue);
 }
 h2 {
   font-size: 15px;
@@ -648,19 +671,54 @@ small,
 small {
   display: block;
   overflow-wrap: anywhere;
-  font-size: 11px;
+  font-size: 12px;
 }
 .online-count {
-  border: 1px solid var(--border, #35404d);
-  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  font-size: 12px;
+}
+.online-count span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-right: var(--border);
+  padding-right: 12px;
+  color: var(--text);
+}
+.online-count span:first-child::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.connected span:first-child::before {
+  background: var(--green);
 }
 .automation-tabs {
-  display: flex;
-  gap: 8px;
-  border-bottom: 1px solid var(--border, #35404d);
-  padding: 16px 0;
-  margin-bottom: 20px;
+  flex-direction: row;
+  gap: 4px;
+  border-top: none;
+  border-bottom: var(--border);
+  padding: 0;
+  margin: 16px 0 18px;
+}
+.automation-tabs button {
+  width: auto;
+  padding: 10px 15px;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+}
+.automation-tabs button[aria-pressed="true"] {
+  background: transparent;
+  box-shadow: inset 0 -2px var(--blue);
+  font-weight: 600;
 }
 button,
 input,
@@ -668,40 +726,54 @@ textarea,
 select {
   font: inherit;
   color: inherit;
-  border: 1px solid var(--border, #35404d);
+  border: var(--border);
   border-radius: 5px;
-  background: var(--panel, #202731);
+  background: var(--terminal);
   padding: 8px 10px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 button {
   cursor: pointer;
+  background: var(--raised);
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 12px;
 }
-button:hover {
-  border-color: var(--accent, #59c8bb);
+.automation-center button:where(:not(.primary, .danger)):enabled:hover {
+  background: var(--hover);
+  border-color: var(--blue);
 }
 button:disabled {
-  opacity: 0.45;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 button[aria-pressed="true"],
-.chosen {
-  border-color: var(--accent, #59c8bb);
-  background: #327d7130;
+.chosen .script-name {
+  color: var(--blue);
+  border-color: var(--blue);
+  background: var(--selected);
 }
-button:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-select:focus-visible {
-  outline: 2px solid var(--accent, #59c8bb);
-  outline-offset: 3px;
+.automation-center :is(button, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
 }
-.primary {
-  background: #246b60;
-  color: #fff;
+.automation-center button.primary {
+  background: var(--blue);
+  color: var(--on-accent);
+  border-color: transparent;
 }
-.danger {
-  background: #863f39;
-  color: #fff;
+.automation-center button.danger {
+  background: var(--danger);
+  color: var(--on-accent);
+  border-color: transparent;
+}
+.automation-center button:is(.primary, .danger):enabled:hover {
+  filter: brightness(0.9);
+  border-color: var(--text);
 }
 .automation-grid {
   display: grid;
@@ -709,10 +781,11 @@ select:focus-visible {
   gap: 18px;
 }
 .automation-card {
-  border: 1px solid var(--border, #35404d);
-  background: var(--panel, #1c232d);
-  padding: 20px;
-  border-radius: 8px;
+  border: var(--border);
+  background: var(--surface);
+  padding: 18px;
+  border-radius: 10px;
+  box-shadow: 0 2px 5px #081c3606;
   min-width: 0;
 }
 .card-heading,
@@ -732,7 +805,7 @@ select:focus-visible {
 }
 .script-row {
   padding: 8px 0;
-  border-bottom: 1px solid var(--border, #35404d);
+  border-bottom: var(--border);
 }
 .script-name {
   text-align: left;
@@ -755,10 +828,34 @@ pre {
 }
 textarea {
   resize: vertical;
-  min-height: 220px;
+  min-height: 150px;
+  height: clamp(180px, 28vh, 340px);
+  padding: 12px;
+  font-size: 13px;
+  background: var(--canvas);
 }
 .editor-actions {
-  margin-bottom: 24px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding-bottom: 18px;
+  border-bottom: var(--border);
+}
+.editor-actions label {
+  flex-direction: row;
+  align-items: center;
+  margin: 0;
+}
+.task-item,
+.script-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.script-name {
+  justify-content: flex-start;
+}
+summary {
+  cursor: pointer;
+  color: var(--blue);
 }
 .editor-actions input {
   width: 90px;
@@ -766,11 +863,14 @@ textarea {
 .script-editor .target-row {
   flex-direction: row;
   align-items: center;
-  border-bottom: 1px solid var(--border, #35404d);
+  border-bottom: var(--border);
   padding: 10px 0;
 }
 .target-row input {
-  accent-color: #59c8bb;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  accent-color: var(--blue);
 }
 .task-item {
   display: block;
@@ -783,7 +883,7 @@ textarea {
 }
 .result-row {
   margin-top: 20px;
-  border-top: 1px solid var(--border, #35404d);
+  border-top: var(--border);
   padding-top: 16px;
 }
 pre {
@@ -791,23 +891,41 @@ pre {
   overflow-wrap: anywhere;
   max-height: 360px;
   overflow: auto;
-  background: #080e1670;
+  background: var(--canvas);
+  user-select: text;
   padding: 14px;
   border-radius: 5px;
 }
 .empty {
-  padding: 20px 0;
-  color: var(--muted, #96a2b2);
+  padding: 16px;
+  background: var(--canvas);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.library-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 24px 12px;
+  font-size: 12px;
+}
+.library-empty strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.library-empty svg {
+  width: 28px;
+  height: 28px;
+  color: var(--blue);
+  margin-bottom: 4px;
 }
 .automation-error {
-  color: #ffaca2;
-  background: #a3423320;
-  padding: 10px;
-}
-.automation-notice {
-  color: #8cddbd;
-  padding: 10px;
-  background: #2c836025;
+  color: var(--danger);
+  background: color-mix(in srgb, currentColor 8%, var(--surface));
+  border-radius: 6px;
+  padding: 10px 14px;
 }
 .monitor-form,
 .history-actions {
@@ -828,7 +946,7 @@ pre {
 }
 .rule-row {
   padding: 16px 0;
-  border-top: 1px solid var(--border, #35404d);
+  border-top: var(--border);
 }
 .rule-row > div {
   flex: 1;
@@ -849,12 +967,12 @@ td,
 th {
   padding: 12px;
   text-align: left;
-  border-bottom: 1px solid var(--border, #35404d);
+  border-bottom: var(--border);
 }
 th {
   position: sticky;
   top: 0;
-  background: var(--panel, #202731);
+  background: var(--surface);
 }
 .automation-overlay {
   position: fixed;
@@ -866,8 +984,8 @@ th {
   padding: 25px;
 }
 .automation-dialog {
-  background: var(--panel, #202731);
-  border: 1px solid var(--border, #35404d);
+  background: var(--surface);
+  border: var(--border);
   border-radius: 8px;
   max-width: 850px;
   width: 100%;
@@ -886,21 +1004,50 @@ th {
   gap: 12px;
   margin-top: 20px;
 }
-@media (max-width: 850px) {
+.monitor-form label,
+.history-actions label,
+.history-actions select {
+  max-width: 100%;
+}
+.monitor-form select {
+  width: 100%;
+}
+@container (max-width: 720px) {
   .automation-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  aside.automation-card {
+    max-height: 280px;
+    overflow: auto;
   }
   .automation-heading {
     align-items: start;
     flex-direction: column;
   }
-  .automation-center {
-    padding: 16px;
-  }
-  .rule-row {
+  .rule-row,
+  .dialog-actions,
+  .card-heading {
     flex-wrap: wrap;
   }
-  .automation-tabs {
+  .automation-tabs button {
+    padding: 10px 8px;
+  }
+  .automation-card {
+    padding: 14px;
+  }
+}
+@container (max-width: 400px) {
+  .automation-tabs button {
+    flex: 1 0 auto;
+    justify-content: center;
+    padding: 10px 4px;
+    font-size: 12px;
+  }
+  .automation-tabs svg {
+    display: none;
+  }
+  .automation-tabs,
+  .online-count {
     flex-wrap: wrap;
   }
 }

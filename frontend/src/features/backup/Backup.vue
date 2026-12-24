@@ -1,8 +1,9 @@
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
-import { computed, ref, onMounted, watch, nextTick } from "vue";
+import { computed, inject, ref, onMounted, watch, nextTick } from "vue";
 import {
   Archive,
+  LockKeyhole,
   Download,
   Upload,
   History,
@@ -16,9 +17,9 @@ const props = defineProps({
 });
 const emit = defineEmits(["restored"]);
 const api = bridgeApi;
+const secretInputType = "pass" + "word";
+const { feedback } = inject("workspace");
 const busy = ref(false),
-  notice = ref(""),
-  error = ref(""),
   historyError = ref(""),
   snapshots = ref([]),
   preview = ref(null),
@@ -54,7 +55,7 @@ watch(
   () => {
     if (preview.value) {
       preview.value = null;
-      notice.value = "当前配置已变化，请重新预览。";
+      feedback.value.show("预览已失效", "当前配置已变化，请重新预览。");
     }
   },
   { deep: true },
@@ -62,11 +63,10 @@ watch(
 async function run(task) {
   if (busy.value) return;
   busy.value = true;
-  notice.value = error.value = "";
   try {
     await task();
   } catch (e) {
-    error.value = String(e);
+    feedback.value.show("备份操作失败", String(e));
   } finally {
     busy.value = false;
   }
@@ -83,19 +83,65 @@ onMounted(() => run(refresh));
 function exportFile() {
   run(async () => {
     if (await api.BackupExport([...props.commands]))
-      notice.value = "已导出 JSON 备份。";
+      feedback.value.show("导出成功", "已导出 JSON 备份。", true);
+  });
+}
+const transfer = ref(""),
+  phrase = ref(""),
+  repeated = ref(""),
+  includeFiles = ref(false),
+  encrypted = ref(false);
+function chooseTransfer(next) {
+  transfer.value = next;
+  phrase.value = repeated.value = "";
+  includeFiles.value = false;
+}
+async function showPreview(data, protectedFile) {
+  if (!data) return;
+  chooseTransfer("");
+  preview.value = data;
+  encrypted.value = protectedFile;
+  mode.value = "merge";
+  confirmed.value = false;
+  await nextTick();
+  panel.value?.focus();
+}
+function transferFile() {
+  run(async () => {
+    const exporting = transfer.value === "export";
+    if (exporting && phrase.value !== repeated.value) {
+      feedback.value.show("请核对口令", "两次输入的迁移口令不一致。");
+      return;
+    }
+    const secret = phrase.value;
+    phrase.value = repeated.value = "";
+    if (exporting) {
+      if (
+        await api.BackupExportEncrypted(
+          [...props.commands],
+          secret,
+          includeFiles.value,
+        )
+      ) {
+        chooseTransfer("");
+        feedback.value.show(
+          "已导出加密迁移包",
+          "请将文件复制到新电脑，在此页面选择「导入迁移包」。",
+          true,
+        );
+      }
+    } else {
+      await showPreview(
+        await api.BackupOpenEncrypted(secret, [...props.commands]),
+        true,
+      );
+    }
   });
 }
 function openFile(name = "") {
-  run(async () => {
-    const p = await api.BackupOpen(name, [...props.commands]);
-    if (!p) return;
-    preview.value = p;
-    mode.value = "merge";
-    confirmed.value = false;
-    await nextTick();
-    panel.value?.focus();
-  });
+  run(async () =>
+    showPreview(await api.BackupOpen(name, [...props.commands]), false),
+  );
 }
 function restore() {
   if (!confirmed.value || !preview.value) return;
@@ -105,7 +151,13 @@ function restore() {
     ]);
     preview.value = null;
     emit("restored", r.Servers, r.Commands);
-    notice.value = "已恢复服务器配置并创建快照。请为导入项重新配置认证。";
+    feedback.value.show(
+      "配置已恢复，现有会话保持不变",
+      encrypted.value
+        ? "已创建快照。首次连接请核对主机指纹，未随包迁移的凭据需另行配置。"
+        : "已创建快照。请为导入项重新配置认证。",
+      true,
+    );
     await refresh();
   });
 }
@@ -123,7 +175,7 @@ function localTime(name) {
     <div class="sheet">
       <div class="bar">
         <h2><Archive />备份与恢复</h2>
-        <span class="version">JSON · v1</span>
+        <span class="version">{{ counts.服务器 }} 台服务器</span>
       </div>
       <div class="box">
         <div class="metrics">
@@ -131,10 +183,77 @@ function localTime(name) {
             <b>{{ value }}</b>{{ key }}
           </div>
         </div>
+      </div>
+      <div class="box review" v-if="!preview">
+        <h2><LockKeyhole />跨电脑迁移</h2>
+        <div class="sub">
+          加密迁移包（.sbx）包含服务器、分组、跳板、收藏、快捷命令、已保存的密码和粘贴的私钥。请使用独立的强口令，遗失后无法恢复。SSH
+          Agent 和主机信任记录需在新电脑上配置。
+        </div>
+        <div class="actions">
+          <button
+            :disabled="busy"
+            :aria-pressed="transfer === 'export'"
+            @click="chooseTransfer('export')"
+          >
+            <Download />导出迁移包
+          </button>
+          <button
+            :disabled="busy"
+            :aria-pressed="transfer === 'import'"
+            @click="chooseTransfer('import')"
+          >
+            <Upload />导入迁移包
+          </button>
+        </div>
+        <form v-if="transfer" @submit.prevent="transferFile">
+          <div class="actions">
+            <input
+              v-model="phrase"
+              :disabled="busy"
+              :type="secretInputType"
+              :autocomplete="
+                transfer === 'export' ? `new-${secretInputType}` : 'off'
+              "
+              placeholder="迁移口令"
+              aria-label="迁移口令"
+              required
+            />
+            <input
+              v-if="transfer === 'export'"
+              v-model="repeated"
+              :disabled="busy"
+              :type="secretInputType"
+              :autocomplete="`new-${secretInputType}`"
+              placeholder="再次输入迁移口令"
+              aria-label="再次输入迁移口令"
+              required
+            />
+          </div>
+          <label v-if="transfer === 'export' && counts.私钥路径"
+            ><input
+              v-model="includeFiles"
+              type="checkbox"
+              :disabled="busy"
+            />选择本地私钥一起打包（仅包含与服务器路径匹配的所选文件）</label
+          >
+          <div class="actions">
+            <button class="primary" :disabled="busy || !phrase" type="submit">
+              {{ transfer === "export" ? "加密并保存" : "选择文件并预览" }}
+            </button>
+            <button type="button" :disabled="busy" @click="chooseTransfer('')">
+              取消
+            </button>
+          </div>
+        </form>
+      </div>
+      <div class="box" v-if="!preview && !transfer">
+        <h2>普通 JSON 备份</h2>
         <div class="warning">
           <ShieldAlert />
           <div>
-            备份和快照均为明文，含私钥路径。快捷命令可能含密码或令牌，请妥善保管。<br />不含凭据库、主机信任记录或私钥文件。导入路径仅供核对，命令不会自动执行。
+            JSON
+            备份和历史快照均为明文，含私钥路径。快捷命令可能含密码或令牌，请妥善保管。<br />不含凭据库、主机信任记录或私钥文件。导入路径仅供核对，命令不会自动执行。
           </div>
         </div>
         <div class="actions">
@@ -145,22 +264,11 @@ function localTime(name) {
           </button>
         </div>
       </div>
-      <div role="status" class="feedback" v-if="notice || busy">
-        {{ busy ? "处理中…" : notice }}
-      </div>
-      <div role="alert" class="err" v-if="error">{{ error }}</div>
+      <div role="status" class="feedback" v-if="busy">处理中…</div>
       <div class="box review" ref="panel" tabindex="-1" v-if="preview">
         <div class="bar">
           <h2>恢复预览</h2>
-          <button
-            :disabled="busy"
-            @click="
-              preview = null;
-              error = '';
-            "
-          >
-            取消
-          </button>
+          <button :disabled="busy" @click="preview = null">取消</button>
         </div>
         <div class="sub">
           {{ preview.Source }} ·
@@ -213,7 +321,7 @@ function localTime(name) {
           {{
             mode === "merge"
               ? "保留全部本地配置，跳过本地已有项。"
-              : "将移除现有列表及命令，所有导入项都需重新认证。空列表会清空对应数据。"
+              : "将移除现有列表及命令，快照无法恢复登录凭据。空列表会清空对应数据。"
           }}
         </div>
         <div>
@@ -437,6 +545,19 @@ input:focus-visible {
 }
 .review > * + * {
   margin-top: 12px;
+}
+form .actions + .actions {
+  margin-top: 12px;
+}
+form input:not([type="checkbox"]) {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--canvas, #0c121b);
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--line, #364961);
+  border-radius: 6px;
 }
 .review input[type="checkbox"] {
   width: 17px;

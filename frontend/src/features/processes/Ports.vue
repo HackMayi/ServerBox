@@ -1,8 +1,9 @@
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
-import { ref, computed } from "vue";
+import { ref, computed, inject } from "vue";
 import { Network, RefreshCw, Copy } from "lucide-vue-next";
 import { useSnapshot } from "./processes.js";
+const { feedback } = inject("workspace");
 const props = defineProps({ id: String, server: Object, active: Boolean });
 const emit = defineEmits(["process", "tunnel"]);
 const query = ref(""),
@@ -10,25 +11,16 @@ const query = ref(""),
   sort = ref("Port"),
   selected = ref("");
 let epoch = 0;
-const {
-  rows,
-  loading,
-  error,
-  notice,
-  updated,
-  interval,
-  host,
-  connected,
-  refresh,
-} = useSnapshot(
-  props,
-  (id) => bridgeApi.ListPorts(id),
-  () => {
-    epoch++;
-    selected.value = "";
-    query.value = "";
-  },
-);
+const { rows, loading, error, updated, interval, host, connected, refresh } =
+  useSnapshot(
+    props,
+    (id) => bridgeApi.ListPorts(id),
+    () => {
+      epoch++;
+      selected.value = "";
+      query.value = "";
+    },
+  );
 const visible = computed(() => {
   const q = query.value.trim().toLowerCase();
   return rows.value
@@ -62,9 +54,11 @@ async function copy(text) {
   const current = epoch;
   try {
     await window.runtime.ClipboardSetText(String(text));
-    if (epoch === current) notice.value = `已复制 ${text}`;
+    if (epoch === current)
+      feedback.value.show("复制成功", `已复制 ${text}`, true);
   } catch {
-    if (epoch === current) notice.value = "复制失败，请检查剪贴板权限";
+    if (epoch === current)
+      feedback.value.show("复制失败", "请检查剪贴板权限。");
   }
 }
 function tunnel(p) {
@@ -104,9 +98,6 @@ function tunnel(p) {
       </select>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="notice" role="status">
-      {{ notice }} <button @click="notice = ''">关闭</button>
-    </p>
     <div class="list">
       <div class="grid labels">
         <span>协议</span><span>端口</span><span>监听地址</span

@@ -4,7 +4,7 @@ const resumeByTab = new WeakMap();
 </script>
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
-import { computed, onBeforeUnmount, ref, watch, toRaw } from "vue";
+import { computed, inject, onBeforeUnmount, ref, watch, toRaw } from "vue";
 import { ArrowRight, Plus, Network } from "lucide-vue-next";
 const props = defineProps({
   preset: Object,
@@ -14,6 +14,7 @@ const props = defineProps({
 });
 const emit = defineEmits(["count"]);
 const api = bridgeApi;
+const { feedback } = inject("workspace");
 const rows = ref([]),
   online = ref(false),
   busy = ref(false),
@@ -48,7 +49,7 @@ async function update(view, action) {
     try {
       await action(view);
     } catch (err) {
-      if (current === view) message.value = String(err);
+      if (current === view) feedback.value.show("隧道操作失败", String(err));
     }
   }
   try {

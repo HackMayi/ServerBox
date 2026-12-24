@@ -1,6 +1,6 @@
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
-import { computed, nextTick, ref, shallowRef, watch } from "vue";
+import { computed, inject, nextTick, ref, shallowRef, watch } from "vue";
 import {
   Download,
   Pause,
@@ -11,6 +11,7 @@ import {
   Terminal,
 } from "lucide-vue-next";
 
+const { feedback } = inject("workspace");
 const props = defineProps({
   id: String,
   active: Boolean,
@@ -25,7 +26,6 @@ const tail = ref(200),
   query = ref("");
 const status = ref(""),
   failure = ref(""),
-  notice = ref(""),
   saving = ref(false);
 const viewport = ref(null),
   revision = ref(0),
@@ -88,7 +88,7 @@ function clear() {
   timer = undefined;
   history = [];
   chars = dropped.value = sequence = 0;
-  partial = notice.value = "";
+  partial = "";
   decoder = new TextDecoder();
   rows.value = [];
 }
@@ -163,16 +163,16 @@ watch(
 );
 async function download() {
   saving.value = true;
-  notice.value = "";
   const source = decoder;
   try {
     const saved = await api().SaveLogs(
       props.container,
       filtered.value.map((r) => r.text).join("\n") + "\n",
     );
-    if (saved && source === decoder) notice.value = "日志已保存";
+    if (saved && source === decoder)
+      feedback.value.show("保存成功", "日志已保存。", true);
   } catch (err) {
-    if (source === decoder) notice.value = String(err);
+    if (source === decoder) feedback.value.show("保存日志失败", String(err));
   } finally {
     saving.value = false;
   }
@@ -256,8 +256,7 @@ async function download() {
       <footer>
         <span>{{ filtered.length }} / {{ rows.length }} 行</span
         ><span v-if="dropped">已淘汰 {{ dropped }} 行</span
-        ><span v-if="paused">仍在接收，已暂停滚动</span
-        ><span role="status">{{ notice }}</span>
+        ><span v-if="paused">仍在接收，已暂停滚动</span>
       </footer>
     </template>
   </section>

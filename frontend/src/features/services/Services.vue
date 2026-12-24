@@ -2,6 +2,7 @@
 import { api as bridgeApi } from "../../bridge/client.ts";
 import {
   computed,
+  inject,
   ref,
   watch,
   nextTick,
@@ -11,6 +12,7 @@ import {
 } from "vue";
 import { RefreshCw, ShieldCheck, Search, Settings2, X } from "lucide-vue-next";
 
+const { feedback } = inject("workspace");
 const props = defineProps({ id: String, server: Object, active: Boolean });
 const api = () => bridgeApi;
 const host = computed(() => props.server?.Name || props.server?.Host || "SSH");
@@ -55,8 +57,7 @@ const list = ref([]),
   selected = ref("");
 const loading = ref(false),
   busy = ref(false),
-  error = ref(""),
-  notice = ref("");
+  error = ref("");
 const dialog = ref(null),
   pending = ref(null),
   mode = ref(""),
@@ -119,7 +120,7 @@ function reset() {
   cancel();
   closeView();
   list.value = [];
-  selected.value = error.value = notice.value = "";
+  selected.value = error.value = "";
   loading.value = busy.value = false;
 }
 async function refresh() {
@@ -180,19 +181,22 @@ async function execute() {
     return;
   const token = epoch;
   busy.value = true;
-  error.value = notice.value = "";
+  error.value = "";
   try {
     await api().ServiceAction(props.id, task.name, task.action);
-    if (epoch === token)
-      notice.value = `${task.name} · ${verbs[task.action]}成功`;
+    if (epoch !== token) return;
+    feedback.value.show(
+      "服务操作完成",
+      `${task.name} · ${verbs[task.action]}成功`,
+      true,
+    );
   } catch (e) {
-    if (epoch === token) error.value = String(e);
+    if (epoch === token) feedback.value.show("服务操作失败", String(e));
+    return;
   } finally {
-    if (epoch === token) {
-      busy.value = false;
-      if (!error.value) refresh();
-    }
+    if (epoch === token) busy.value = false;
   }
+  refresh();
 }
 async function view(kind) {
   if (!current.value || !connected.value) return;
@@ -265,11 +269,11 @@ async function view(kind) {
       /></label>
     </div>
     <div
-      v-if="error || notice || busy"
+      v-if="error || busy"
       role="status"
       :class="error ? 'failed' : 'message'"
     >
-      {{ error || (busy ? "正在执行操作…" : notice) }}
+      {{ error || "正在执行操作…" }}
     </div>
     <div class="body-grid">
       <div class="units">

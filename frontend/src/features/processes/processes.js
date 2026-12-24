@@ -4,7 +4,6 @@ export function useSnapshot(props, fetchRows, reset, paused) {
   const rows = shallowRef([]),
     loading = ref(false),
     error = ref(""),
-    notice = ref(""),
     updated = ref(""),
     interval = ref(0);
   const host = computed(
@@ -43,7 +42,7 @@ export function useSnapshot(props, fetchRows, reset, paused) {
     clearTimeout(timer);
     loading.value = false;
     rows.value = [];
-    updated.value = error.value = notice.value = "";
+    updated.value = error.value = "";
     reset();
   }
   watch(
@@ -60,7 +59,6 @@ export function useSnapshot(props, fetchRows, reset, paused) {
     rows,
     loading,
     error,
-    notice,
     updated,
     interval,
     host,

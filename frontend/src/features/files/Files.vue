@@ -1,6 +1,6 @@
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   ArrowUp,
   House,
@@ -32,9 +32,9 @@ const dir = ref(""),
   address = ref(""),
   rows = ref([]),
   selection = ref(new Set());
+const { feedback } = inject("workspace");
 const busy = ref(""),
-  error = ref(""),
-  notice = ref("");
+  error = ref("");
 const menu = ref(null),
   action = ref(""),
   name = ref("");
@@ -52,7 +52,6 @@ const status = computed(
   () =>
     error.value ||
     busy.value ||
-    notice.value ||
     (dir.value
       ? `${rows.value.length} 项 · 已选 ${selected.value.length} 项`
       : "等待连接"),
@@ -70,7 +69,6 @@ let version = 0,
 function clearSelection() {
   selection.value = new Set();
   anchor = -1;
-  notice.value = "";
 }
 function reset() {
   version++;
@@ -100,13 +98,13 @@ function refresh() {
   pendingRefresh = true;
   resume();
 }
-async function browse(target, failure = "") {
+async function browse(target) {
   if (disabled.value || action.value) return;
   menu.value = null;
   const key = ++version,
     id = props.id;
   busy.value = "读取目录中…";
-  notice.value = error.value = "";
+  error.value = "";
   try {
     const api = bridgeApi;
     if (!target) target = await api.SFTPHome(id);
@@ -127,13 +125,10 @@ async function browse(target, failure = "") {
     }
     rows.value = data;
     address.value = dir.value = target;
-    error.value = failure;
   } catch (e) {
     if (key !== version) return;
     address.value = dir.value;
-    error.value = [failure, `读取 ${target || "登录目录"} 失败 · ${e}`]
-      .filter(Boolean)
-      .join(" · ");
+    error.value = `读取 ${target || "登录目录"} 失败 · ${e}`;
   } finally {
     if (key === version) {
       busy.value = "";
@@ -174,13 +169,11 @@ function select(event, index) {
     anchor = index;
   }
   selection.value = next;
-  notice.value = "";
 }
 function selectAll() {
   selection.value = new Set(
     rows.value.filter((item) => !item.blocked).map((item) => item.name),
   );
-  notice.value = "";
 }
 function open(item) {
   menu.value = null;
@@ -216,10 +209,10 @@ async function copyPaths() {
     );
     if (version === key) {
       error.value = "";
-      notice.value = "已复制绝对路径";
+      feedback.value.show("复制成功", "已复制绝对路径。", true);
     }
   } catch (e) {
-    if (version === key) error.value = `复制失败 · ${e}`;
+    if (version === key) feedback.value.show("复制失败", String(e));
   }
 }
 async function ask(kind) {
@@ -278,7 +271,8 @@ async function apply() {
   if (version !== key) return;
   busy.value = "";
   pendingRefresh = false;
-  await browse(base, failure);
+  if (failure) feedback.value.show("文件操作失败", failure);
+  await browse(base);
 }
 </script>
 

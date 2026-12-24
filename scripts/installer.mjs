@@ -9,6 +9,8 @@ export function buildInstaller(version, exe) {
     throw Error("Invalid installer version");
   const candidates = [
     process.env.ISCC_PATH,
+    "C:\\Program Files (x86)\\Inno Setup 7\\ISCC.exe",
+    "C:\\Program Files\\Inno Setup 7\\ISCC.exe",
     "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe",
     "C:\\Program Files\\Inno Setup 6\\ISCC.exe",
   ].filter(Boolean);
@@ -17,7 +19,7 @@ export function buildInstaller(version, exe) {
   const probe = spawnSync(compiler, ["/?"], { stdio: "ignore" });
   if (probe.error)
     throw Error(
-      "ISCC not found. Install Inno Setup 6 or set ISCC_PATH. No installer was run.",
+      "ISCC not found. Install Inno Setup 6/7 or set ISCC_PATH. No installer was run.",
     );
   const result = spawnSync(
     compiler,

@@ -50,10 +50,11 @@ type BackupResult struct {
 }
 
 type backupPlan struct {
-	app     *Application
-	before  BackupResult
-	preview BackupPreview
-	expires time.Time
+	app       *Application
+	before    BackupResult
+	preview   BackupPreview
+	expires   time.Time
+	protected map[string]backupProtected
 }
 
 // Only the latest preview can commit. Never accept a file path or edited preview from JS.
@@ -265,6 +266,9 @@ func backupWrite(path string, data []byte) error {
 	if !strings.EqualFold(filepath.Ext(path), ".json") || strings.Contains(filepath.Base(path), ":") {
 		return errors.New("请使用 .json 文件名")
 	}
+	return backupWriteNew(path, data)
+}
+func backupWriteNew(path string, data []byte) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return errors.New("为保护已有文件，请使用新文件名")
@@ -355,6 +359,9 @@ func backupIdentity(host, user string, port int) backupEndpoint {
 	return backupEndpoint{host, user, port}
 }
 func backupCombine(old BackupResult, d BackupDocument, merge bool) (BackupResult, int, int) {
+	return backupCombineProtected(old, d, merge, nil)
+}
+func backupCombineProtected(old BackupResult, d BackupDocument, merge bool, protected map[string]backupProtected) (BackupResult, int, int) {
 	out := BackupResult{[]Server{}, []string{}}
 	endpoints := map[backupEndpoint]bool{}
 	commands := map[string]bool{}
@@ -378,7 +385,10 @@ func backupCombine(old BackupResult, d BackupDocument, merge bool) (BackupResult
 		k := backupIdentity(s.Host, s.User, s.Port)
 		id := endpointIDs[k]
 		if id == "" {
-			id = rand.Text()
+			id = protected[s.Ref].id
+			if id == "" {
+				id = rand.Text()
+			}
 			endpointIDs[k] = id
 		}
 		if s.Ref != "" {
@@ -395,7 +405,8 @@ func backupCombine(old BackupResult, d BackupDocument, merge bool) (BackupResult
 		key := ""
 		mode := s.AuthMode
 		if d.Version == 2 {
-			key = s.KeyPath
+			// Paths from another machine are hints only. Only reprotected keys can be activated.
+			key = protected[s.Ref].key
 		} else if s.KeyPath != "" {
 			mode = "key"
 		}
@@ -412,6 +423,9 @@ func backupCombine(old BackupResult, d BackupDocument, merge bool) (BackupResult
 	return out, ds, dc
 }
 func (a *Application) backupPrepare(source string, d BackupDocument, commands []string) (*BackupPreview, error) {
+	return a.backupPrepareProtected(source, d, commands, nil)
+}
+func (a *Application) backupPrepareProtected(source string, d BackupDocument, commands []string, protected map[string]backupProtected) (*BackupPreview, error) {
 	list, err := a.Servers()
 	if err != nil {
 		return nil, err
@@ -425,7 +439,9 @@ func (a *Application) backupPrepare(source string, d BackupDocument, commands []
 	p := BackupPreview{rand.Text(), source, d, ds, dc, ms - ds, mc - dc}
 	a.backupPending.Lock()
 	defer a.backupPending.Unlock()
-	a.backupPending.plan = &backupPlan{a, old, p, time.Now().Add(15 * time.Minute)}
+	a.backupPending.plan = &backupPlan{app: a, before: old, preview: p, expires: time.Now().Add(15 * time.Minute), protected: protected}
+	p.Data.Servers = slices.Clone(d.Servers)
+	p.Data.Commands = slices.Clone(d.Commands)
 	return &p, nil
 }
 func (a *Application) BackupRestore(token, mode string, commands []string) (BackupResult, error) {
@@ -444,7 +460,7 @@ func (a *Application) BackupRestore(token, mode string, commands []string) (Back
 	if !slices.Equal(current, p.before.Servers) || !slices.Equal(commands, p.before.Commands) {
 		return BackupResult{}, errors.New("本地配置已更改，请重新预览")
 	}
-	out, _, _ := backupCombine(p.before, p.preview.Data, mode == "merge")
+	out, _, _ := backupCombineProtected(p.before, p.preview.Data, mode == "merge", p.protected)
 	if _, err := backupEncode(out); err != nil {
 		return BackupResult{}, err
 	}
@@ -459,7 +475,7 @@ func (a *Application) BackupRestore(token, mode string, commands []string) (Back
 	if err = backupWrite(filepath.Join(a.backupDir(), name), data); err != nil {
 		return BackupResult{}, fmt.Errorf("快照失败，已停止恢复：%w", err)
 	}
-	if err = a.save("servers.json", out.Servers); err != nil {
+	if err = a.backupCommit(out.Servers, p.protected); err != nil {
 		return BackupResult{}, err
 	}
 	a.backupPending.plan = nil

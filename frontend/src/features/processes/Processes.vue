@@ -1,8 +1,9 @@
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
-import { computed, ref, shallowRef, watch } from "vue";
+import { computed, inject, ref, shallowRef, watch } from "vue";
 import { Activity, RefreshCw, Shield } from "lucide-vue-next";
 import { useSnapshot } from "./processes.js";
+const { feedback } = inject("workspace");
 const props = defineProps({
   id: String,
   server: Object,
@@ -30,26 +31,17 @@ function locate() {
   query.value = "";
   cancel();
 }
-const {
-  rows,
-  loading,
-  error,
-  notice,
-  updated,
-  interval,
-  host,
-  connected,
-  refresh,
-} = useSnapshot(
-  props,
-  (id) => bridgeApi.ListProcesses(id),
-  () => {
-    epoch++;
-    busy.value = false;
-    locate();
-  },
-  paused,
-);
+const { rows, loading, error, updated, interval, host, connected, refresh } =
+  useSnapshot(
+    props,
+    (id) => bridgeApi.ListProcesses(id),
+    () => {
+      epoch++;
+      busy.value = false;
+      locate();
+    },
+    paused,
+  );
 watch(() => props.pid, locate);
 const args = ref("");
 watch(selected, () => (args.value = ""), { flush: "sync" });
@@ -71,9 +63,9 @@ async function showArgs() {
 async function copyPid() {
   try {
     await window.runtime.ClipboardSetText(String(detail.value.PID));
-    notice.value = "已复制 PID";
+    feedback.value.show("复制成功", "已复制 PID", true);
   } catch {
-    notice.value = "复制失败";
+    feedback.value.show("复制失败", "请检查剪贴板权限。");
   }
 }
 const key = (p) => `${p.PID}/${p.Start}/${p.Name}`;
@@ -131,13 +123,16 @@ async function execute() {
   const current = epoch;
   busy.value = true;
   cancel();
-  notice.value = "";
   try {
     await bridgeApi.SignalProcess(props.id, action.p, action.signal, true);
     if (current === epoch)
-      notice.value = `已向 PID ${action.p.PID} 发送 ${action.signal}`;
+      feedback.value.show(
+        "信号已发送",
+        `已向 PID ${action.p.PID} 发送 ${action.signal}`,
+        true,
+      );
   } catch (e) {
-    if (current === epoch) notice.value = String(e);
+    if (current === epoch) feedback.value.show("发送信号失败", String(e));
   } finally {
     if (current === epoch) {
       busy.value = false;
@@ -181,9 +176,6 @@ function duration(s) {
       </select>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="notice" role="status">
-      {{ notice }} <button @click="notice = ''">关闭</button>
-    </p>
     <div class="list">
       <div class="grid labels">
         <span>PID</span><span>进程</span><span class="extra">用户</span

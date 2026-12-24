@@ -1,16 +1,18 @@
 <script setup>
-import { inject } from "vue";
+import { inject, watch } from "vue";
 import { useSSHConfigImport } from "./useSSHConfigImport.js";
-const { preview, selected, busy, error, choose, confirm } = useSSHConfigImport(
-  inject("workspace"),
-);
+const workspace = inject("workspace");
+const { preview, selected, busy, error, choose, confirm } =
+  useSSHConfigImport(workspace);
+watch(error, (message) => {
+  if (message) workspace.feedback.value.show("SSH Config 导入失败", message);
+});
 </script>
 <template>
   <section class="ssh-config-import" aria-label="SSH Config 导入">
     <button type="button" :disabled="busy" @click="choose">
       {{ busy ? "处理中…" : "从 SSH Config 导入…" }}
     </button>
-    <p v-if="error" role="alert">{{ error }}</p>
     <div v-if="preview" class="config-preview">
       <b>{{ preview.Source }} · {{ preview.Hosts.length }} 个具体 Host</b>
       <p>

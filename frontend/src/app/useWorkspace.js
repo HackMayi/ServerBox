@@ -1,5 +1,6 @@
 import { api as bridgeApi } from "../bridge/client.ts";
 import FeedbackDialog from "../shared/components/FeedbackDialog.vue";
+import { groupServers } from "../features/servers/groupServers.js";
 import { ref, computed, onMounted, nextTick } from "vue";
 import { onBeforeUnmount, defineAsyncComponent } from "vue";
 import { useServerForm } from "../features/servers/useServerForm.js";
@@ -83,7 +84,9 @@ export function useWorkspace() {
     t.polled = clock.value;
     t.latency = await api.Latency(t.id).catch(() => 0);
   }, 1000);
+  let unsubscribeUpdates;
   onBeforeUnmount(() => {
+    unsubscribeUpdates?.();
     clearInterval(tick);
     clearTimeout(toastTimer);
     endSort();
@@ -102,7 +105,6 @@ export function useWorkspace() {
     }
     if (dest === "files") {
       if (!host.value) {
-        notify("请先选择服务器");
         quick();
         return;
       }
@@ -128,7 +130,6 @@ export function useWorkspace() {
     filter.value = "";
     view.value = "全部";
     fold.value = [];
-    notify("配置已恢复，现有会话保持不变");
   }
   function containerTerminal(container, name) {
     const parent = host.value;
@@ -211,20 +212,20 @@ export function useWorkspace() {
   function fileSaved() {
     const tab = tabs.value.find((t) => t.id === editing.value?.id);
     if (tab) tab.fileRevision = (tab.fileRevision ?? 0) + 1;
-    notify("已保存远程文件");
+    notify("已保存远程文件", true);
   }
   function changeDirectory(t, path) {
     if (t !== current.value) return;
     try {
       panes[t.id].insert(directoryCommand(path));
-      notify("目录命令已填入，请在 Shell 提示符下按回车执行");
+      notify("目录命令已填入，请在 Shell 提示符下按回车执行", true);
     } catch (e) {
       notify(String(e));
     }
   }
   function integrate() {
     panes[selected.value].insert(bashIntegration);
-    notify("请在 Bash 提示符下按回车启用当前会话的目录上报");
+    notify("请在 Bash 提示符下按回车启用当前会话的目录上报", true);
   }
   const localStorage = window.localStorage;
   const api = bridgeApi;
@@ -318,9 +319,12 @@ export function useWorkspace() {
     remember = ref(false),
     toast = ref("");
   useMetrics(tabs);
-  const { unread } = useAlerts(tabs, notify);
+  function notify(text, success = false) {
+    feedback.value.show(success ? "操作成功" : "操作提示", text, success);
+  }
+  const { unread } = useAlerts(tabs, toastNotice);
   let toastTimer;
-  function notify(text) {
+  function toastNotice(text) {
     toast.value = text;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast.value = ""), 4000);
@@ -352,11 +356,11 @@ export function useWorkspace() {
       }
       if (op === "copy") {
         await window.runtime.ClipboardSetText(s.Host);
-        notify("已复制服务器地址");
+        notify("已复制服务器地址", true);
       }
       if (op === "forget") {
         await api.Forget(s);
-        notify("已清除本机保存的登录凭据");
+        notify("已清除本机保存的登录凭据", true);
       }
       if (op === "files") {
         openServer(s);
@@ -367,22 +371,9 @@ export function useWorkspace() {
     }
   }
   const groups = computed(() => {
-    const m = new Map();
-    for (const s of [...servers.value].sort(
-      (a, b) => Number(b.Favorite) - Number(a.Favorite),
-    )) {
-      if (
-        ![s.Name, s.Group, s.User, s.Host]
-          .join(" ")
-          .toLowerCase()
-          .includes(filter.value.trim().toLowerCase())
-      )
-        continue;
-      if (!m.has(s.Group)) m.set(s.Group, []);
-      m.get(s.Group).push(s);
-    }
-    if (view.value === "全部") return [...m];
-    const matches = [...m.values()].flat();
+    const grouped = groupServers(servers.value, filter.value);
+    if (view.value === "全部") return grouped;
+    const matches = grouped.flatMap(([, items]) => items);
     const subset =
       view.value === "收藏"
         ? matches.filter((s) => s.Favorite)
@@ -513,6 +504,13 @@ export function useWorkspace() {
   }
   onMounted(async () => {
     window.addEventListener("keydown", shortcut, true);
+    unsubscribeUpdates = window.runtime?.EventsOn?.(
+      "product:update",
+      ({ update }) => {
+        if (update?.available)
+          toastNotice(`发现 ServerBox v${update.version}，可在设置中更新`);
+      },
+    );
     closeToTray.value = await api.CloseToTray();
     try {
       servers.value = (await api.Servers()) || [];

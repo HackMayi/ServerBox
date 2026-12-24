@@ -121,6 +121,7 @@ func TestBackupV2AuthJump(t *testing.T) {
 	if err != nil || doc.Version != 2 {
 		t.Fatal(doc, err)
 	}
+	doc.Servers[1].KeyPath = `C:\keys\foreign-key`
 	out, _, _ := backupCombine(BackupResult{}, doc, false)
 	legacy := doc
 	legacy.Version = 1
