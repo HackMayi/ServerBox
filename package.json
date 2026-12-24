@@ -1,11 +1,11 @@
 {
   "name": "serverbox",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build && go build -tags desktop,production -ldflags=-H=windowsgui -o ServerBox.exe .",
-    "build:versioned": "vite build && go build -tags desktop,production -ldflags=-H=windowsgui -o ServerBox-1.4.3.exe .",
+    "build:versioned": "vite build && go build -tags desktop,production -ldflags=-H=windowsgui -o ServerBox-1.4.4.exe .",
     "test": "node --test \"*.test.js\" && vite build && go test ./..."
   },
   "dependencies": {

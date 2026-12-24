@@ -1,4 +1,5 @@
 <script setup>
+import FeedbackDialog from "./FeedbackDialog.vue";
 import { ref, computed, onMounted, nextTick, watch } from "vue";
 import Titlebar from "./Titlebar.vue";
 import Appearance from "./Appearance.vue";
@@ -231,7 +232,7 @@ const modal = ref(),
   secret = ref(""),
   pending = ref(),
   testing = ref(false),
-  note = ref(""),
+  feedback = ref(),
   command = ref(""),
   size = ref(Number(localStorage.size) || 17),
   commands = ref(
@@ -273,7 +274,7 @@ async function changeClose(event) {
     closeToTray.value = enabled;
   } catch {
     event.target.checked = closeToTray.value;
-    note.value = "无法保存关闭设置，请检查配置目录权限";
+    feedback.value.show("无法保存关闭设置", "请检查配置目录权限。");
   } finally {
     savingClose.value = false;
   }
@@ -373,7 +374,6 @@ const titles = {
   close: "关闭会话",
 };
 function show(p) {
-  note.value = "";
   page.value = p;
   secret.value = "";
   modal.value.showModal();
@@ -426,14 +426,18 @@ function parse() {
     addr = "",
     user = "";
   if (parts.shift() !== "ssh")
-    return (note.value = "请粘贴以 ssh 开头的连接命令");
+    return feedback.value.show("解析失败", "请粘贴以 ssh 开头的连接命令。");
   while (parts.length) {
     const x = parts.shift();
     if (x === "-i") key = parts.shift();
     else if (x === "-p") port = Number(parts.shift());
     else if (x === "-l") user = parts.shift();
     else if (!addr && !x.startsWith("-")) addr = x;
-    else return (note.value = "仅支持 -i、-p、-l 和用户名@地址");
+    else
+      return feedback.value.show(
+        "解析失败",
+        "仅支持 -i、-p、-l 和用户名@地址。",
+      );
   }
   const at = addr.lastIndexOf("@");
   if (at >= 0) user = addr.slice(0, at);
@@ -448,7 +452,7 @@ function parse() {
   });
   source.value = "path";
   auth.value = key ? "key" : "credential";
-  note.value = "已填入，请核对连接信息";
+  feedback.value.show("连接信息已填入", "请核对地址、端口和用户名。", true);
 }
 async function save(list) {
   if (!loaded.value) return;
@@ -472,7 +476,6 @@ async function save(list) {
 }
 async function submit(action) {
   if (testing.value) return;
-  note.value = "";
   try {
     if (page.value === "credential") {
       const { server, id, test } = pending.value;
@@ -548,7 +551,10 @@ async function submit(action) {
       testing.value = false;
     }
   } catch (e) {
-    note.value = String(e);
+    feedback.value.show(
+      action === "test" ? "连接测试失败" : "操作失败",
+      String(e),
+    );
   }
 }
 async function testServer(server, pass) {
@@ -557,13 +563,25 @@ async function testServer(server, pass) {
     if (!server.Key) await api.Open("", server, pass, false);
     else await api.Connect("", server, pass, 80, 24);
     if (page.value === "credential") show("edit");
-    note.value = "连接测试成功";
+    feedback.value.show(
+      "连接测试成功",
+      `${server.Name} 已通过 SSH 身份验证。`,
+      true,
+    );
   } catch (e) {
     if (String(e).includes("NEED_SECRET")) {
-      note.value = "请填写登录密码后再测试";
-      nextTick(() => modal.value.querySelector("[data-login]")?.focus());
+      feedback.value.show(
+        "需要登录密码",
+        "请填写登录密码后再测试。",
+        false,
+        modal.value.querySelector("[data-login]"),
+      );
     } else if (String(e).includes("KEY_LOCKED")) unlock(server, "", true);
-    else note.value = String(e);
+    else
+      feedback.value.show(
+        "连接测试失败",
+        String(e).replace(/^NETWORK:\s*/, ""),
+      );
   } finally {
     testing.value = false;
   }
@@ -1403,7 +1421,11 @@ onMounted(async () => {
           type="button"
           @click="
             recent = [];
-            note = '已清空最近连接记录';
+            feedback.show(
+              '最近连接记录已清空',
+              '已保存的服务器配置不受影响。',
+              true,
+            );
           "
         >
           清空最近连接</button
@@ -1443,7 +1465,8 @@ onMounted(async () => {
           }}
         </p>
         <button class="danger">确认</button></template
-      ><small v-if="note">{{ note }}</small>
+      >
     </form>
   </dialog>
+  <FeedbackDialog ref="feedback" />
 </template>
