@@ -188,6 +188,19 @@ button {
 }
 .screen .xterm {
   height: 100%;
+  background: var(--terminal);
+}
+/* xterm 6 在独立容器中滚动，空的旧视口会在不足一行的余白中露出黑底和原生滚动条。 */
+.screen .xterm > .xterm-viewport:empty {
+  display: none;
+}
+.screen .xterm > .xterm-viewport {
+  background: var(--terminal);
+  overflow: hidden;
+}
+.screen .xterm .composition-view {
+  background: var(--terminal);
+  color: var(--text);
 }
 .finder {
   z-index: 3;

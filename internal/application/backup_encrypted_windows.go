@@ -335,11 +335,15 @@ func (a *Application) backupCommit(servers []Server, protected map[string]backup
 	return a.save("servers.json", servers)
 }
 
-func (a *Application) BackupExportEncrypted(commands []string, passphrase string, includeKeyFiles bool) (bool, error) {
+func (a *Application) BackupExportEncrypted(commands []string, passphrase string, includeKeyFiles bool, serverIDs []string) (bool, error) {
 	if err := migrationPassword(passphrase); err != nil {
 		return false, err
 	}
 	list, err := a.Servers()
+	if err != nil {
+		return false, err
+	}
+	list, err = backupSelection(list, serverIDs)
 	if err != nil {
 		return false, err
 	}

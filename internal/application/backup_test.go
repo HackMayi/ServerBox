@@ -8,6 +8,29 @@ import (
 	"testing"
 )
 
+func TestBackupSelection(t *testing.T) {
+	list := []Server{
+		{ID: "jump", Name: "跳板"},
+		{ID: "target", JumpID: "jump"},
+		{ID: "other"},
+	}
+	out, err := backupSelection(list, []string{"target", "target"})
+	if err != nil || !slices.Equal(out, list[:2]) {
+		t.Fatalf("selection: %v, %v", out, err)
+	}
+	if _, err := backupSelection(list, []string{"missing"}); err == nil {
+		t.Fatal("missing server accepted")
+	}
+	out, err = backupSelection(list, nil)
+	if err != nil || len(out) != 0 {
+		t.Fatal("empty selection must not export all servers")
+	}
+	list[0].JumpID = "target"
+	if out, err = backupSelection(list, []string{"target"}); err != nil || len(out) != 2 {
+		t.Fatal("cycle traversal did not terminate")
+	}
+}
+
 func backupFixture(t *testing.T) (*Application, BackupResult, BackupDocument) {
 	t.Helper()
 	a := &Application{dir: t.TempDir()}

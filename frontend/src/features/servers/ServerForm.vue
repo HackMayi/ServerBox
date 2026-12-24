@@ -1,6 +1,7 @@
 <script setup>
 import { inject } from "vue";
 import SSHConfigImport from "./SSHConfigImport.vue";
+import GroupPicker from "./GroupPicker.vue";
 const {
   Trash2,
   FolderOpen,
@@ -48,24 +49,15 @@ const {
           >服务器名称<input
             required
             v-model.trim="form.Name"
-            placeholder="例如 生产服务器" /></label
-        ><label
-          >分组<input list="groups" v-model="form.Group" /><datalist
-            id="groups"
-          >
-            <option
-              v-for="g in new Set([
-                '生产环境',
-                '测试环境',
-                '海外节点',
-                ...servers.map((s) => s.Group),
-              ])"
-              :key="g"
-            >
-              {{ g }}
-            </option>
-          </datalist></label
-        >
+            placeholder="例如 生产服务器"
+        /></label>
+        <div class="group-field">
+          <span>分组</span>
+          <GroupPicker
+            v-model="form.Group"
+            :groups="servers.map((s) => s.Group || '默认分组')"
+          />
+        </div>
       </div>
       <div class="pair">
         <label
@@ -238,6 +230,12 @@ const {
 }
 .server-fields > * {
   flex: none;
+}
+.group-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text);
 }
 .server-fields label {
   gap: 6px;

@@ -1,5 +1,6 @@
 <script setup>
-import { inject } from "vue";
+import { inject, watch } from "vue";
+import { ChevronsDown, ChevronsUp } from "lucide-vue-next";
 const {
   ref,
   Clock3,
@@ -29,6 +30,13 @@ const {
   openServer,
   sessionCode,
 } = inject("workspace");
+watch(
+  [() => JSON.stringify(groups.value.map(([name]) => name)), view, filter, loaded],
+  () => {
+    fold.value = filter.value ? [] : groups.value.map(([name]) => name);
+  },
+  { immediate: true },
+);
 </script>
 <template>
   <aside v-show="left" :style="{ width: leftSize + 'px' }">
@@ -57,18 +65,32 @@ const {
         v-for="(icon, name) in { 全部: List, 收藏: Star, 最近: Clock3 }"
         :key="name"
         :class="{ chosen: view === name }"
-        @click="
-          view = name;
-          fold = [];
-        "
+        @click="view = name"
       >
         <component :is="icon" />{{ name }}
+      </button>
+    </div>
+    <div v-if="groups.length" class="group-actions">
+      <button
+        title="展开当前列表的全部分组"
+        :disabled="!groups.some(([name]) => fold.includes(name))"
+        @click="fold = []"
+      >
+        <ChevronsDown />全部展开
+      </button>
+      <button
+        title="收起当前列表的全部分组"
+        :disabled="groups.every(([name]) => fold.includes(name))"
+        @click="fold = groups.map(([name]) => name)"
+      >
+        <ChevronsUp />全部收起
       </button>
     </div>
     <div class="list">
       <div v-for="[name, items] in groups" :key="name">
         <button
           class="group"
+          :aria-expanded="!fold.includes(name)"
           @click="
             fold = fold.includes(name)
               ? fold.filter((n) => n !== name)
@@ -78,7 +100,7 @@ const {
           <ChevronDown
             :style="{ rotate: fold.includes(name) ? '-90deg' : '' }"
           />{{ name }}<small>{{ items.length }}</small></button
-        ><template v-if="!fold.includes(name) || filter"
+        ><template v-if="!fold.includes(name)"
           ><div
             v-for="s in items"
             :key="s.ID"
@@ -130,3 +152,21 @@ const {
     </div>
   </aside>
 </template>
+<style scoped>
+.group-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 0 14px 4px;
+  color: var(--muted);
+}
+.group-actions button {
+  gap: 4px;
+  padding: 5px 6px;
+  font-size: 12px;
+}
+.group-actions svg {
+  width: 14px;
+  height: 14px;
+}
+</style>

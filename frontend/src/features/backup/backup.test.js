@@ -82,7 +82,11 @@ test("备份工作区编译、确认和单次双参数事件", async (t) => {
     patchProp() {},
   });
   const app = renderer.createApp(component, {
-    servers: [],
+    servers: [
+      { ID: "jump", Name: "跳板" },
+      { ID: "target", Name: "目标", JumpID: "jump" },
+      { ID: "other", Name: "其他" },
+    ],
     commands: [],
     onRestored: (...args) => events.push(args),
   });
@@ -109,6 +113,17 @@ test("备份工作区编译、确认和单次双参数事件", async (t) => {
   assert.deepEqual(calls, [["preview", "merge", []]]);
   assert.deepEqual(events, [[servers, commands]]);
   state.chooseTransfer("export");
+  assert.deepEqual(state.selectedIDs, ["jump", "target", "other"]);
+  state.selectedIDs = ["target"];
+  assert.deepEqual(
+    state.exportServers.map((s) => s.ID),
+    ["jump", "target"],
+  );
+  state.exportQuery = "目标";
+  assert.deepEqual(
+    state.visibleServers.map((s) => s.ID),
+    ["target"],
+  );
   state.phrase = "test phrase 123";
   state.transferFile();
   await settle();
@@ -119,7 +134,7 @@ test("备份工作区编译、确认和单次双参数事件", async (t) => {
   state.repeated = state.phrase;
   state.transferFile();
   await settle();
-  assert.deepEqual(exports, [[[], "test phrase 123", false]]);
+  assert.deepEqual(exports, [[[], "test phrase 123", false, ["target"]]]);
   assert.equal(state.phrase, "");
   state.chooseTransfer("import");
   state.phrase = "test phrase 123";

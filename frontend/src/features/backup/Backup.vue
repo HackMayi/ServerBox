@@ -80,9 +80,36 @@ async function refresh() {
   }
 }
 onMounted(() => run(refresh));
+const selectedIDs = ref([]);
+const includeCommands = ref(true);
+const exportQuery = ref("");
+const exportServers = computed(() => {
+  const ids = new Set(selectedIDs.value);
+  const byID = new Map(props.servers.map((s) => [s.ID, s]));
+  function include(id) {
+    const server = byID.get(id);
+    if (server?.JumpID && !ids.has(server.JumpID)) {
+      ids.add(server.JumpID);
+      include(server.JumpID);
+    }
+  }
+  selectedIDs.value.forEach(include);
+  return props.servers.filter((s) => ids.has(s.ID));
+});
+const visibleServers = computed(() =>
+  props.servers.filter((s) =>
+    [s.Name, s.Host, s.User, s.Group || "默认分组"]
+      .join(" ")
+      .toLowerCase()
+      .includes(exportQuery.value.trim().toLowerCase()),
+  ),
+);
+const exportCommands = computed(() =>
+  includeCommands.value ? [...props.commands] : [],
+);
 function exportFile() {
   run(async () => {
-    if (await api.BackupExport([...props.commands]))
+    if (await api.BackupExport(exportCommands.value, [...selectedIDs.value]))
       feedback.value.show("导出成功", "已导出 JSON 备份。", true);
   });
 }
@@ -95,6 +122,11 @@ function chooseTransfer(next) {
   transfer.value = next;
   phrase.value = repeated.value = "";
   includeFiles.value = false;
+  if (next === "export" || next === "json") {
+    selectedIDs.value = props.servers.map((s) => s.ID);
+    includeCommands.value = true;
+    exportQuery.value = "";
+  }
 }
 async function showPreview(data, protectedFile) {
   if (!data) return;
@@ -107,6 +139,11 @@ async function showPreview(data, protectedFile) {
   panel.value?.focus();
 }
 function transferFile() {
+  if (transfer.value !== "import" && !selectedIDs.value.length) return;
+  if (transfer.value === "json") {
+    exportFile();
+    return;
+  }
   run(async () => {
     const exporting = transfer.value === "export";
     if (exporting && phrase.value !== repeated.value) {
@@ -118,9 +155,10 @@ function transferFile() {
     if (exporting) {
       if (
         await api.BackupExportEncrypted(
-          [...props.commands],
+          exportCommands.value,
           secret,
           includeFiles.value,
+          [...selectedIDs.value],
         )
       ) {
         chooseTransfer("");
@@ -207,7 +245,76 @@ function localTime(name) {
           </button>
         </div>
         <form v-if="transfer" @submit.prevent="transferFile">
-          <div class="actions">
+          <div v-if="transfer !== 'import'" class="export-selection">
+            <div class="bar">
+              <h2>选择导出的服务器</h2>
+              <span class="sub"
+                >已选 {{ selectedIDs.length }} / {{ servers.length }} 台</span
+              >
+            </div>
+            <div class="actions">
+              <input
+                v-model="exportQuery"
+                type="search"
+                placeholder="搜索名称、地址或分组"
+                aria-label="搜索导出服务器"
+                :disabled="busy"
+              />
+              <button
+                type="button"
+                :disabled="busy"
+                @click="selectedIDs = servers.map((s) => s.ID)"
+              >
+                全选
+              </button>
+              <button type="button" :disabled="busy" @click="selectedIDs = []">
+                清空
+              </button>
+            </div>
+            <div class="export-list">
+              <label
+                v-for="s in visibleServers"
+                :key="s.ID"
+                :class="{ picked: selectedIDs.includes(s.ID) }"
+              >
+                <input
+                  v-model="selectedIDs"
+                  type="checkbox"
+                  :value="s.ID"
+                  :disabled="busy"
+                />
+                <span
+                  ><strong>{{ s.Name }}</strong
+                  ><small
+                    >{{ s.Group || "默认分组" }} · {{ s.User }}@{{ s.Host }}:{{
+                      s.Port
+                    }}</small
+                  ></span
+                >
+              </label>
+              <div v-if="!visibleServers.length" class="sub">
+                没有匹配的服务器
+              </div>
+            </div>
+            <div v-if="exportServers.length > selectedIDs.length" class="sub">
+              为保留连接链路，将自动包含
+              {{
+                exportServers
+                  .filter((s) => !selectedIDs.includes(s.ID))
+                  .map((s) => s.Name)
+                  .join("、")
+              }}
+              跳板服务器，实际导出 {{ exportServers.length }} 台。
+            </div>
+            <label
+              ><input
+                v-model="includeCommands"
+                type="checkbox"
+                :disabled="busy"
+              />包含全部快捷命令（{{ commands.length }} 条）</label
+            >
+          </div>
+          <div v-if="transfer !== 'json'" class="actions">
             <input
               v-model="phrase"
               :disabled="busy"
@@ -238,8 +345,22 @@ function localTime(name) {
             />选择本地私钥一起打包（仅包含与服务器路径匹配的所选文件）</label
           >
           <div class="actions">
-            <button class="primary" :disabled="busy || !phrase" type="submit">
-              {{ transfer === "export" ? "加密并保存" : "选择文件并预览" }}
+            <button
+              class="primary"
+              :disabled="
+                busy ||
+                (transfer !== 'json' && !phrase) ||
+                (transfer !== 'import' && !selectedIDs.length)
+              "
+              type="submit"
+            >
+              {{
+                transfer === "export"
+                  ? "加密并保存"
+                  : transfer === "json"
+                    ? "保存 JSON"
+                    : "选择文件并预览"
+              }}
             </button>
             <button type="button" :disabled="busy" @click="chooseTransfer('')">
               取消
@@ -257,7 +378,11 @@ function localTime(name) {
           </div>
         </div>
         <div class="actions">
-          <button class="primary" :disabled="busy" @click="exportFile">
+          <button
+            class="primary"
+            :disabled="busy"
+            @click="chooseTransfer('json')"
+          >
             <Download />导出 JSON</button
           ><button :disabled="busy" @click="openFile()">
             <Upload />导入预览
@@ -371,6 +496,48 @@ function localTime(name) {
   </div>
 </template>
 <style scoped>
+.export-selection {
+  padding: 16px;
+  margin-bottom: 16px;
+  border: var(--border);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--text);
+}
+.export-list {
+  max-height: 260px;
+  overflow: auto;
+  margin: 12px 0;
+  padding: 4px;
+  border: var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.export-list label {
+  padding: 10px;
+  border-radius: 5px;
+  color: var(--text);
+}
+.export-list label:hover {
+  background: var(--hover);
+}
+.export-list label.picked {
+  background: var(--selected);
+}
+.export-list span {
+  min-width: 0;
+}
+.export-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.export-selection input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  accent-color: var(--blue);
+}
 .backup {
   container-type: inline-size;
   width: 100%;

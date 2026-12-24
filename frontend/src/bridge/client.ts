@@ -159,11 +159,12 @@ export interface AppAPI {
     text: string,
     version: string,
   ): Promise<EditorDocument>;
-  BackupExport(commands: string[]): Promise<boolean>;
+  BackupExport(commands: string[], serverIDs: string[]): Promise<boolean>;
   BackupExportEncrypted(
     commands: string[],
     passphrase: string,
     includeKeyFiles: boolean,
+    serverIDs: string[],
   ): Promise<boolean>;
   BackupOpenEncrypted(
     passphrase: string,

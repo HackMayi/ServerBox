@@ -1012,6 +1012,33 @@ th {
 .monitor-form select {
   width: 100%;
 }
+html[data-theme="light"] .automation-center {
+  scrollbar-color: #aabacf transparent;
+}
+html[data-theme="light"] .automation-tabs button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--blue);
+}
+html[data-theme="light"] .automation-card {
+  box-shadow: 0 2px 6px #172f520a;
+}
+html[data-theme="light"] .automation-center :is(textarea, pre) {
+  background: var(--canvas);
+  color: var(--text);
+  border: var(--border);
+}
+html[data-theme="light"] .history-scroll th {
+  background: var(--raised);
+}
+html[data-theme="light"] .history-scroll tbody tr:hover {
+  background: var(--hover);
+}
+html[data-theme="light"] .automation-overlay {
+  background: #13294755;
+}
+html[data-theme="light"] .automation-dialog {
+  box-shadow: 0 12px 35px #172f5224;
+}
 @container (max-width: 720px) {
   .automation-grid {
     grid-template-columns: minmax(0, 1fr);

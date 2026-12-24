@@ -289,8 +289,48 @@ func backupWriteNew(path string, data []byte) error {
 	}
 	return err
 }
-func (a *Application) BackupExport(commands []string) (bool, error) {
+
+// backupSelection includes jump dependencies so exported routes remain usable.
+func backupSelection(list []Server, ids []string) ([]Server, error) {
+	byID := make(map[string]Server, len(list))
+	for _, s := range list {
+		byID[s.ID] = s
+	}
+	selected := make(map[string]bool)
+	var include func(string) error
+	include = func(id string) error {
+		if selected[id] {
+			return nil
+		}
+		s, ok := byID[id]
+		if !ok {
+			return errors.New("所选服务器或跳板已不存在，请刷新后重新选择")
+		}
+		selected[id] = true
+		if s.JumpID != "" {
+			return include(s.JumpID)
+		}
+		return nil
+	}
+	for _, id := range ids {
+		if err := include(id); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]Server, 0, len(selected))
+	for _, s := range list {
+		if selected[s.ID] {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+func (a *Application) BackupExport(commands []string, serverIDs []string) (bool, error) {
 	list, err := a.Servers()
+	if err != nil {
+		return false, err
+	}
+	list, err = backupSelection(list, serverIDs)
 	if err != nil {
 		return false, err
 	}
