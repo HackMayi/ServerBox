@@ -1,5 +1,6 @@
 <script setup>
 import { sessionCode } from "../terminal/sessionState.ts";
+import { groupServers } from "../servers/groupServers.js";
 import { computed, ref } from "vue";
 import {
   ArrowLeftRight,
@@ -9,6 +10,7 @@ import {
   CircleCheck,
   Clock3,
   DatabaseBackup,
+  Folder,
   LayoutGrid,
   List,
   Network,
@@ -84,6 +86,7 @@ const rows = computed(() =>
       sessions.value.hosts.get(identity(server)) || {};
     const metrics = kind === "online" ? tab.metrics : null;
     const name = server.Name || server.Host || "未命名服务器";
+    const group = server.Group?.trim() || "默认分组";
     const address = server.Host
       ? `${server.User ? server.User + "@" : ""}${server.Host}:${server.Port || 22}`
       : "未设置主机地址";
@@ -99,7 +102,7 @@ const rows = computed(() =>
           : seen
             ? `上次连接 ${seen}`
             : "暂无连接记录";
-    return { server, tab, kind, name, address, detail, metrics };
+    return { server, tab, kind, name, group, address, detail, metrics };
   }),
 );
 const favorites = computed(() => rows.value.filter((r) => r.server.Favorite));
@@ -112,6 +115,13 @@ const visible = computed(() => {
       .filter(Boolean);
   }
   return rows.value;
+});
+const grouped = computed(() => {
+  if (filter.value === "最近") return [["", visible.value]];
+  const index = new Map(visible.value.map((row) => [row.server.ID, row]));
+  return groupServers(visible.value.map((row) => row.server)).map(
+    ([name, items]) => [name, items.map((server) => index.get(server.ID))],
+  );
 });
 const stats = computed(() => [
   ["服务器总数", rows.value.length, Server, "var(--blue)"],
@@ -269,58 +279,81 @@ function percent(value) {
             }}
             <button @click="filter = '全部'">查看全部</button>
           </div>
-          <div v-else class="machines" :class="{ compact }">
-            <div
-              v-for="r in visible"
-              :key="r.server.ID"
-              class="machine"
-              :class="r.kind"
+          <div v-else class="clusters">
+            <section
+              v-for="[name, items] in grouped"
+              :key="name || 'recent'"
+              class="cluster"
             >
-              <div class="identity">
-                <div class="name">
-                  <strong :title="r.name">{{ r.name }}</strong><Star
-                    v-if="r.server.Favorite"
-                    aria-label="已收藏"
-                  />
-                </div>
-                <div class="address" :title="r.address">{{ r.address }}</div>
-              </div>
-              <span class="state" :title="r.tab?.state">{{
-                states[r.kind]
-              }}</span>
-              <div class="meters">
-                <div v-for="[key, label] in resources" :key="key">
-                  <div class="reading">
-                    {{ label }} <b>{{ percent(r.metrics?.[key]) ?? "—" }}</b>
-                  </div>
-                  <div class="track">
-                    <div
-                      :style="{ width: percent(r.metrics?.[key]) || '0%' }"
-                    ></div>
-                  </div>
-                </div>
-              </div>
-              <div class="detail" :title="r.detail">{{ r.detail }}</div>
-              <div class="actions">
-                <button
-                  :aria-label="`编辑 ${r.name}`"
-                  title="编辑服务器"
-                  @click="emit('edit', r.server)"
+              <header v-if="name" class="cluster-head">
+                <Folder aria-hidden="true" />
+                <strong :title="name">{{ name }}</strong>
+                <small>{{ items.length }} 台</small>
+              </header>
+              <div class="machines" :class="{ compact }">
+                <div
+                  v-for="r in items"
+                  :key="r.server.ID"
+                  class="machine"
+                  :class="r.kind"
                 >
-                  <Pencil />
-                </button>
-                <button
-                  v-if="r.tab"
-                  class="open"
-                  @click="emit('select', r.tab.id)"
-                >
-                  <SquareTerminal />{{ r.kind === "online" ? "终端" : "会话" }}
-                </button>
-                <button v-else class="open" @click="emit('connect', r.server)">
-                  <Unplug />连接
-                </button>
+                  <div class="identity">
+                    <div class="name">
+                      <strong :title="r.name">{{ r.name }}</strong><span
+                        class="group"
+                        :title="r.group"
+                        >{{ r.group }}</span
+                      ><Star v-if="r.server.Favorite" aria-label="已收藏" />
+                    </div>
+                    <div class="address" :title="r.address">
+                      {{ r.address }}
+                    </div>
+                  </div>
+                  <span class="state" :title="r.tab?.state">{{
+                    states[r.kind]
+                  }}</span>
+                  <div class="meters">
+                    <div v-for="[key, label] in resources" :key="key">
+                      <div class="reading">
+                        {{ label }}
+                        <b>{{ percent(r.metrics?.[key]) ?? "—" }}</b>
+                      </div>
+                      <div class="track">
+                        <div
+                          :style="{ width: percent(r.metrics?.[key]) || '0%' }"
+                        ></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="detail" :title="r.detail">{{ r.detail }}</div>
+                  <div class="actions">
+                    <button
+                      :aria-label="`编辑 ${r.name}`"
+                      title="编辑服务器"
+                      @click="emit('edit', r.server)"
+                    >
+                      <Pencil />
+                    </button>
+                    <button
+                      v-if="r.tab"
+                      class="open"
+                      @click="emit('select', r.tab.id)"
+                    >
+                      <SquareTerminal />{{
+                        r.kind === "online" ? "终端" : "会话"
+                      }}
+                    </button>
+                    <button
+                      v-else
+                      class="open"
+                      @click="emit('connect', r.server)"
+                    >
+                      <Unplug />连接
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
+            </section>
           </div>
         </template>
         <div v-if="activity.length" style="margin-top: 24px">
@@ -606,6 +639,36 @@ p {
   background: var(--selected);
   color: var(--blue);
 }
+.clusters {
+  display: grid;
+  gap: 22px;
+}
+.cluster-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  min-width: 0;
+  color: var(--muted);
+}
+.cluster-head svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.cluster-head strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 650;
+}
+.cluster-head small {
+  flex: none;
+  font-size: 12px;
+}
 .machines {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
@@ -641,19 +704,36 @@ p {
 }
 .name {
   font-size: 15px;
+  min-width: 0;
 }
 .name svg {
   width: 14px;
   height: 14px;
+  flex: none;
   fill: var(--warning);
   color: var(--warning);
 }
 .name strong,
 .address,
-.detail {
+.detail,
+.group {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.name strong {
+  min-width: 0;
+}
+.group {
+  flex: none;
+  max-width: 46%;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
 }
 .address,
 .detail,
