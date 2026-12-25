@@ -24,6 +24,7 @@ const {
   view,
   leftSize,
   context,
+  groupContext,
   groups,
   show,
   edit,
@@ -105,6 +106,7 @@ function toggleGroups() {
               ? fold.filter((n) => n !== name)
               : [...fold, name]
           "
+          @contextmenu.prevent.stop="groupContext($event, name)"
         >
           <ChevronDown
             :style="{ rotate: fold.includes(name) ? '-90deg' : '' }"

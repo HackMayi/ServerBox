@@ -61,6 +61,7 @@ const {
   lastSeen,
   unread,
   action,
+  beginRenameGroup,
   show,
   edit,
   openServer,
@@ -193,15 +194,22 @@ const {
       !$event.currentTarget.contains($event.relatedTarget) && (menu = null)
     "
   >
-    <button @click="action('open')"><SquareTerminal />新建独立会话</button>
-    <button @click="action('files')"><FolderOpen />打开远程文件</button>
-    <button @click="action('favorite')">
-      <Star />{{ menu.s.Favorite ? "取消收藏" : "添加收藏" }}
+    <button v-if="menu.group" @click="beginRenameGroup">
+      <Pencil />修改分组名称
     </button>
-    <button @click="action('copy')"><Copy />复制地址</button>
-    <button @click="action('edit')"><Pencil />编辑服务器</button>
-    <button @click="action('forget')"><Eraser />清除保存的凭据</button>
-    <button class="danger" @click="action('remove')"><Trash2 />删除配置</button>
+    <template v-else>
+      <button @click="action('open')"><SquareTerminal />新建独立会话</button>
+      <button @click="action('files')"><FolderOpen />打开远程文件</button>
+      <button @click="action('favorite')">
+        <Star />{{ menu.s.Favorite ? "取消收藏" : "添加收藏" }}
+      </button>
+      <button @click="action('copy')"><Copy />复制地址</button>
+      <button @click="action('edit')"><Pencil />编辑服务器</button>
+      <button @click="action('forget')"><Eraser />清除保存的凭据</button>
+      <button class="danger" @click="action('remove')">
+        <Trash2 />删除配置
+      </button>
+    </template>
   </div>
   <div v-if="toast" role="status" class="toast">{{ toast }}</div>
   <footer>

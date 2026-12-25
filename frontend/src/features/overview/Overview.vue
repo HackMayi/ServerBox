@@ -643,13 +643,22 @@ p {
   display: grid;
   gap: 22px;
 }
+.cluster {
+  padding: 0;
+  border: 0;
+}
 .cluster-head {
   display: flex;
   align-items: center;
   gap: 8px;
+  height: auto;
   margin-bottom: 10px;
+  padding: 0;
   min-width: 0;
+  font: inherit;
   color: var(--muted);
+  background: transparent;
+  border: 0;
 }
 .cluster-head svg {
   width: 15px;

@@ -1,6 +1,10 @@
 import { api as bridgeApi } from "../bridge/client.ts";
 import FeedbackDialog from "../shared/components/FeedbackDialog.vue";
-import { groupServers } from "../features/servers/groupServers.js";
+import {
+  groupServers,
+  renameGroup,
+  serverGroup,
+} from "../features/servers/groupServers.js";
 import { ref, computed, onMounted, nextTick } from "vue";
 import { onBeforeUnmount, defineAsyncComponent } from "vue";
 import { useServerForm } from "../features/servers/useServerForm.js";
@@ -339,6 +343,40 @@ export function useWorkspace() {
     };
     nextTick(() => document.querySelector(".popup button")?.focus());
   }
+  function groupContext(e, name) {
+    if (view.value !== "全部") return;
+    menu.value = {
+      group: name,
+      x: Math.min(innerWidth - 212, e.clientX),
+      y: Math.min(innerHeight - 80, e.clientY),
+    };
+    nextTick(() => document.querySelector(".popup button")?.focus());
+  }
+  function beginRenameGroup() {
+    const name = menu.value?.group;
+    menu.value = null;
+    if (!name || !loaded.value) return;
+    form.value = { Group: name };
+    pending.value = { group: name };
+    show("renameGroup");
+  }
+  async function applyRenameGroup() {
+    const from = pending.value?.group;
+    const to = form.value.Group?.trim() || "默认分组";
+    if (!from || to === from) {
+      hide();
+      return;
+    }
+    const list = renameGroup(servers.value, from, to);
+    await api.Save(list);
+    servers.value = list;
+    for (const tab of tabs.value) {
+      if (tab.server && serverGroup(tab.server) === from)
+        tab.server = { ...tab.server, Group: to };
+    }
+    hide();
+    notify("分组已重命名", true);
+  }
   async function action(op) {
     const s = menu.value.s;
     menu.value = null;
@@ -392,6 +430,7 @@ export function useWorkspace() {
     commands: "常用命令",
     remove: "删除服务器",
     close: "关闭会话",
+    renameGroup: "修改分组名称",
   };
   function show(p) {
     if (p === "close") skipCloseConfirmation.value = false;
@@ -443,6 +482,7 @@ export function useWorkspace() {
         else launch(server, pass);
         return;
       }
+      if (page.value === "renameGroup") return await applyRenameGroup();
       if (page.value === "remove")
         return await save(servers.value.filter((s) => s.ID !== form.value.ID));
       if (page.value === "close") {
@@ -631,6 +671,8 @@ export function useWorkspace() {
     unread,
     notify,
     context,
+    groupContext,
+    beginRenameGroup,
     action,
     groups,
     titles,

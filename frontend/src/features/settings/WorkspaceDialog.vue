@@ -67,6 +67,20 @@ const {
           </button>
         </div></template
       >
+      <template v-if="page === 'renameGroup'">
+        <p>
+          修改「{{
+            pending.group
+          }}」的名称。若新名称已存在，该组服务器会合并过去。
+        </p>
+        <label
+          >分组名称<input
+            v-model="form.Group"
+            maxlength="64"
+            placeholder="输入新的分组名称"
+        /></label>
+        <button class="primary">保存</button>
+      </template>
       <template v-if="page === 'remove' || page === 'close'"
         ><p>
           {{
