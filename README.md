@@ -2,7 +2,7 @@
 
 ServerBox 是面向 Linux 服务器日常运维的 Windows 桌面客户端，将 SSH 终端、SFTP 文件管理、系统监控和常用管理操作集中在一个工作区中。
 
-项目采用 Go + Wails 构建桌面应用，前端使用 Vue 3 + TypeScript。当前版本为 `1.9.4`，仓库内的构建脚本面向 **Windows x64**。
+项目采用 Go + Wails 构建桌面应用，前端使用 Vue 3 + TypeScript。当前版本为 `1.9.5`，仓库内的构建脚本面向 **Windows x64**。
 
 ## 界面预览
 
@@ -67,7 +67,7 @@ npm run build
 脚本依次生成图标资源、构建前端并编译桌面程序。当前版本的输出文件为：
 
 ```text
-bin/github/1.9.4/ServerBox-1.9.4.exe
+bin/github/1.9.5/ServerBox-1.9.5.exe
 ```
 
 版本号从 `package.json` 读取。`npm run build:versioned` 与 `npm run build` 执行相同构建流程。
@@ -83,8 +83,8 @@ npm run release:pack
 当前版本的主要产物为：
 
 ```text
-bin/github/1.9.4/ServerBox-v1.9.4-windows-x64.zip
-bin/github/1.9.4/ServerBox-v1.9.4-windows-x64.zip.sha256
+bin/github/1.9.5/ServerBox-v1.9.5-windows-x64.zip
+bin/github/1.9.5/ServerBox-v1.9.5-windows-x64.zip.sha256
 ```
 
 ZIP 内的程序名为 `ServerBox.exe`。
@@ -98,8 +98,8 @@ npm run build:installer
 当前版本的主要产物为：
 
 ```text
-bin/github/1.9.4/ServerBox-v1.9.4-windows-x64-setup.exe
-bin/github/1.9.4/ServerBox-v1.9.4-windows-x64-setup.exe.sha256
+bin/github/1.9.5/ServerBox-v1.9.5-windows-x64-setup.exe
+bin/github/1.9.5/ServerBox-v1.9.5-windows-x64-setup.exe.sha256
 ```
 
 如需显式指定 Inno Setup 编译器，可设置 `ISCC_PATH`：
