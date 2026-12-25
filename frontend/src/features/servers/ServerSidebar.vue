@@ -1,5 +1,5 @@
 <script setup>
-import { inject, watch } from "vue";
+import { computed, inject, watch } from "vue";
 import { ChevronsDown, ChevronsUp } from "lucide-vue-next";
 const {
   ref,
@@ -31,12 +31,25 @@ const {
   sessionCode,
 } = inject("workspace");
 watch(
-  [() => JSON.stringify(groups.value.map(([name]) => name)), view, filter, loaded],
+  [
+    () => JSON.stringify(groups.value.map(([name]) => name)),
+    view,
+    filter,
+    loaded,
+  ],
   () => {
     fold.value = filter.value ? [] : groups.value.map(([name]) => name);
   },
   { immediate: true },
 );
+const allExpanded = computed(
+  () =>
+    groups.value.length > 0 &&
+    groups.value.every(([name]) => !fold.value.includes(name)),
+);
+function toggleGroups() {
+  fold.value = allExpanded.value ? groups.value.map(([name]) => name) : [];
+}
 </script>
 <template>
   <aside v-show="left" :style="{ width: leftSize + 'px' }">
@@ -72,18 +85,14 @@ watch(
     </div>
     <div v-if="groups.length" class="group-actions">
       <button
-        title="展开当前列表的全部分组"
-        :disabled="!groups.some(([name]) => fold.includes(name))"
-        @click="fold = []"
+        :title="
+          allExpanded ? '收起当前列表的全部分组' : '展开当前列表的全部分组'
+        "
+        @click="toggleGroups"
       >
-        <ChevronsDown />全部展开
-      </button>
-      <button
-        title="收起当前列表的全部分组"
-        :disabled="groups.every(([name]) => fold.includes(name))"
-        @click="fold = groups.map(([name]) => name)"
-      >
-        <ChevronsUp />全部收起
+        <ChevronsUp v-if="allExpanded" /><ChevronsDown v-else />{{
+          allExpanded ? "全部收起" : "全部展开"
+        }}
       </button>
     </div>
     <div class="list">
