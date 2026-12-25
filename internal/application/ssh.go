@@ -18,15 +18,17 @@ import (
 )
 
 type session struct {
-	target  Server
-	client  *ssh.Client
-	shell   *ssh.Session
-	in      io.WriteCloser
-	out     *io.PipeReader
-	ended   atomic.Bool
-	shared  bool
-	latency atomic.Int64
-	parents []*ssh.Client
+	target    Server
+	client    *ssh.Client
+	shell     *ssh.Session
+	in        io.WriteCloser
+	out       *io.PipeReader
+	ended     atomic.Bool
+	shared    bool
+	temporary bool
+	latency   atomic.Int64
+	parents   []*ssh.Client
+	halt      chan struct{}
 }
 
 var errNetwork = errors.New("NETWORK: SSH 连接已中断或超时")
@@ -46,6 +48,13 @@ func sshError(err error) error {
 
 func (s *session) close() {
 	s.ended.Store(true)
+	if s.halt != nil {
+		select {
+		case <-s.halt:
+		default:
+			close(s.halt)
+		}
+	}
 	if s.out != nil {
 		s.out.Close()
 	}

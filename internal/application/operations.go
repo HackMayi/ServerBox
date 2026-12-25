@@ -24,9 +24,10 @@ const operationsOutputLimit = 64 << 10
 const operationsTaskLimit = 20
 
 type OperationScript struct {
-	ID   string
-	Name string
-	Body string
+	ID      string
+	Name    string
+	Body    string
+	Builtin bool `json:",omitempty"`
 }
 type OperationTarget struct {
 	SessionID string
@@ -42,9 +43,15 @@ type OperationRequest struct {
 	Body           string
 	TimeoutSeconds int
 }
+type OperationCheck struct {
+	Target OperationTarget
+	Error  string
+}
+
 type OperationPreview struct {
 	Token          string
 	Targets        []OperationTarget
+	Failures       []OperationCheck `json:",omitempty"`
 	Name           string
 	Body           string
 	TimeoutSeconds int
@@ -67,12 +74,14 @@ type OperationTask struct {
 	Results   []OperationResult
 }
 type operationPlan struct {
-	preview  OperationPreview
-	sessions []*session
+	preview   OperationPreview
+	sessions  []*session
+	temporary []string
 }
 type operationJob struct {
-	task   OperationTask
-	cancel context.CancelFunc
+	task      OperationTask
+	cancel    context.CancelFunc
+	temporary []string
 }
 type operationRunner func(context.Context, *session, string, io.Writer, io.Writer, func() bool) error
 
@@ -137,6 +146,12 @@ func (a *Application) stopOperations() {
 	m.mu.Lock()
 	m.stopped = true
 	m.cancel()
+	for _, plan := range m.plans {
+		a.closeTemporarySessions(plan.temporary)
+	}
+	for _, job := range m.jobs {
+		a.closeTemporarySessions(job.temporary)
+	}
 	m.plans = map[string]operationPlan{}
 	m.mu.Unlock()
 	m.history.stop()
@@ -174,7 +189,11 @@ func (a *Application) OperationScripts() ([]OperationScript, error) {
 	m := a.operations()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return a.operationScriptsLocked()
+	user, err := a.operationScriptsLocked()
+	if err != nil {
+		return nil, err
+	}
+	return append(builtinOperationScripts(), user...), nil
 }
 func (a *Application) operationScriptsLocked() ([]OperationScript, error) {
 	list := []OperationScript{}
@@ -185,21 +204,31 @@ func (a *Application) operationScriptsLocked() ([]OperationScript, error) {
 		return nil, errors.New("脚本库超过100项")
 	}
 	seen := map[string]bool{}
+	user := make([]OperationScript, 0, len(list))
 	for _, s := range list {
+		if isBuiltinOperationScript(s.ID) {
+			continue
+		}
 		if len(s.ID) != 32 || seen[s.ID] {
 			return nil, errors.New("脚本库ID无效")
 		}
 		seen[s.ID] = true
+		s.Builtin = false
 		if err := operationText(s.Name, s.Body); err != nil {
 			return nil, err
 		}
+		user = append(user, s)
 	}
-	return list, nil
+	return user, nil
 }
 func (a *Application) SaveOperationScript(script OperationScript) (OperationScript, error) {
 	if err := operationText(script.Name, script.Body); err != nil {
 		return script, err
 	}
+	if isBuiltinOperationScript(script.ID) {
+		return script, errors.New("内置脚本不能修改，请另存为新脚本")
+	}
+	script.Builtin = false
 	m := a.operations()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -233,6 +262,9 @@ func (a *Application) SaveOperationScript(script OperationScript) (OperationScri
 	return script, a.save("operations-scripts.json", list)
 }
 func (a *Application) DeleteOperationScript(id string) error {
+	if isBuiltinOperationScript(id) {
+		return errors.New("内置脚本不能删除")
+	}
 	m := a.operations()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -269,8 +301,8 @@ func (a *Application) PrepareOperation(req OperationRequest) (OperationPreview, 
 	if err := operationText(req.Name, req.Body); err != nil {
 		return empty, err
 	}
-	if len(req.Targets) < 1 || len(req.Targets) > 10 || req.TimeoutSeconds < 1 || req.TimeoutSeconds > 600 {
-		return empty, errors.New("请选择1至10台主机，超时范围1至600秒")
+	if len(req.Targets) < 1 || len(req.Targets) > operationsTargetLimit || req.TimeoutSeconds < 1 || req.TimeoutSeconds > 600 {
+		return empty, fmt.Errorf("请选择1至%d台主机，超时范围1至600秒", operationsTargetLimit)
 	}
 	servers, err := a.Servers()
 	if err != nil {
@@ -278,20 +310,15 @@ func (a *Application) PrepareOperation(req OperationRequest) (OperationPreview, 
 	}
 	targets := make([]OperationTarget, 0, len(req.Targets))
 	sessions := make([]*session, 0, len(req.Targets))
+	failures := []OperationCheck{}
+	temporary := []string{}
 	seen := map[*session]bool{}
 	hosts := map[string]bool{}
 	for _, t := range req.Targets {
-		s, err := a.operationSession(t.SessionID)
-		if err != nil {
-			return empty, err
-		}
-		if s.target.ID != "" && (s.target.ID != t.ServerID || s.target.Host != t.Host || s.target.User != t.User || s.target.Port != t.Port) {
-			return empty, errors.New("所选服务器与实际会话不匹配，请重新连接")
-		}
-		if seen[s] || hosts[t.ServerID] {
+		if t.ServerID == "" || hosts[t.ServerID] {
+			a.closeTemporarySessions(temporary)
 			return empty, errors.New("不能重复选择服务器")
 		}
-		seen[s] = true
 		hosts[t.ServerID] = true
 		var config *Server
 		for i := range servers {
@@ -301,27 +328,63 @@ func (a *Application) PrepareOperation(req OperationRequest) (OperationPreview, 
 			}
 		}
 		if config == nil || config.Name != t.Name || config.Host != t.Host || config.User != t.User || config.Port != t.Port {
+			a.closeTemporarySessions(temporary)
 			return empty, errors.New("服务器配置已变更，请重新选择")
 		}
+		var s *session
+		sessionID := t.SessionID
+		if sessionID != "" {
+			if live, err := a.operationSession(sessionID); err == nil && live.target.ID == config.ID && live.target.Host == config.Host && live.target.User == config.User && live.target.Port == config.Port {
+				s = live
+			}
+		}
+		if s == nil {
+			live, id, created, err := a.openOperationSession(*config)
+			if err != nil {
+				failures = append(failures, OperationCheck{Target: t, Error: operationConnectError(err)})
+				continue
+			}
+			s = live
+			sessionID = id
+			if created {
+				temporary = append(temporary, id)
+			}
+		}
+		if seen[s] {
+			a.closeTemporarySessions(temporary)
+			return empty, errors.New("不能重复选择服务器")
+		}
+		seen[s] = true
+		t.SessionID = sessionID
 		targets = append(targets, t)
 		sessions = append(sessions, s)
 	}
-	p := OperationPreview{Token: operationID(), Targets: targets, Name: req.Name, Body: req.Body, TimeoutSeconds: req.TimeoutSeconds, ExpiresAt: time.Now().Add(2 * time.Minute).UnixMilli()}
+	if len(targets) == 0 {
+		a.closeTemporarySessions(temporary)
+		if len(failures) == 1 {
+			return empty, errors.New(failures[0].Error)
+		}
+		return empty, errors.New("所选服务器均未能连接，请检查凭据后重试")
+	}
+	p := OperationPreview{Token: operationID(), Targets: targets, Failures: failures, Name: req.Name, Body: req.Body, TimeoutSeconds: req.TimeoutSeconds, ExpiresAt: time.Now().Add(2 * time.Minute).UnixMilli()}
 	m := a.operations()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.stopped {
+		a.closeTemporarySessions(temporary)
 		return empty, errors.New("应用正在退出")
 	}
 	for k, v := range m.plans {
 		if v.preview.ExpiresAt < time.Now().UnixMilli() {
+			a.closeTemporarySessions(v.temporary)
 			delete(m.plans, k)
 		}
 	}
 	if len(m.plans) >= 20 {
+		a.closeTemporarySessions(temporary)
 		return empty, errors.New("待确认任务过多")
 	}
-	m.plans[p.Token] = operationPlan{p, sessions}
+	m.plans[p.Token] = operationPlan{preview: p, sessions: sessions, temporary: temporary}
 	return p, nil
 }
 func (a *Application) StartOperation(token string, confirmed bool) (string, error) {
@@ -337,11 +400,13 @@ func (a *Application) StartOperation(token string, confirmed bool) (string, erro
 	}
 	delete(m.plans, token)
 	if p.preview.ExpiresAt < time.Now().UnixMilli() {
+		a.closeTemporarySessions(p.temporary)
 		return "", errors.New("确认已过期")
 	}
 	for i, t := range p.preview.Targets {
 		s, err := a.operationSession(t.SessionID)
 		if err != nil || s != p.sessions[i] {
+			a.closeTemporarySessions(p.temporary)
 			return "", errors.New("会话已变更，请重新确认")
 		}
 	}
@@ -355,13 +420,14 @@ func (a *Application) StartOperation(token string, confirmed bool) (string, erro
 			}
 		}
 		if oldest == "" {
+			a.closeTemporarySessions(p.temporary)
 			return "", errors.New("任务队列已满")
 		}
 		delete(m.jobs, oldest)
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	id := operationID()
-	job := &operationJob{task: OperationTask{ID: id, Name: p.preview.Name, Body: p.preview.Body, CreatedAt: time.Now().UnixMilli(), State: "running", Results: []OperationResult{}}, cancel: cancel}
+	job := &operationJob{task: OperationTask{ID: id, Name: p.preview.Name, Body: p.preview.Body, CreatedAt: time.Now().UnixMilli(), State: "running", Results: []OperationResult{}}, cancel: cancel, temporary: p.temporary}
 	for _, t := range p.preview.Targets {
 		job.task.Results = append(job.task.Results, OperationResult{Target: t, State: "queued"})
 	}
@@ -426,6 +492,7 @@ func (a *Application) executeOperation(m *operationsManager, ctx context.Context
 	}
 	wg.Wait()
 	j.cancel()
+	a.closeTemporarySessions(j.temporary)
 	m.mu.Lock()
 	j.task.State = "finished"
 	m.mu.Unlock()
@@ -434,6 +501,12 @@ func (a *Application) OperationTasks() []OperationTask {
 	m := a.operations()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for k, v := range m.plans {
+		if v.preview.ExpiresAt < time.Now().UnixMilli() {
+			a.closeTemporarySessions(v.temporary)
+			delete(m.plans, k)
+		}
+	}
 	list := make([]OperationTask, 0, len(m.jobs))
 	for _, j := range m.jobs {
 		t := j.task

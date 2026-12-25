@@ -18,8 +18,13 @@ import {
 } from "lucide-vue-next";
 import { automationApi as api } from "./api.ts";
 import {
+  analysisHosts,
   buildRequest,
+  builtinDiskTimeout,
+  isBuiltinScript,
+  limits,
   onlineTargets,
+  selectAllTargets,
   targetOf,
   stateText,
 } from "./automation.js";
@@ -52,6 +57,7 @@ const history = ref(null),
   historyBusy = ref(false),
   historyEpoch = ref(0);
 const visible = ref(true);
+const primed = ref(false);
 const dialogElement = ref(null);
 let previousFocus;
 const dialogOpen = computed(() => !!preview.value || !!removal.value);
@@ -86,6 +92,13 @@ function trapDialog(event) {
   }
 }
 const targets = computed(() => onlineTargets(props.tabs));
+const hosts = computed(() => analysisHosts(props.servers, props.tabs));
+const savedScripts = computed(
+  () => scripts.value.filter((script) => !isBuiltinScript(script)).length,
+);
+const builtinSelected = computed(() =>
+  isBuiltinScript(scripts.value.find((script) => script.ID === scriptID.value)),
+);
 const task = computed(() =>
   tasks.value.find((t) => t.ID === focusedTask.value),
 );
@@ -111,7 +124,18 @@ function edit(script) {
   scriptID.value = script?.ID || "";
   name.value = script?.Name || "";
   body.value = script?.Body || "";
+  if (isBuiltinScript(script)) timeout.value = builtinDiskTimeout;
 }
+function selectAllServers() {
+  selected.value = selectAllTargets(props.servers);
+}
+watch(
+  () => props.servers.map((server) => server.ID).join(","),
+  () => {
+    const ids = new Set(props.servers.map((server) => server.ID));
+    selected.value = selected.value.filter((id) => ids.has(id));
+  },
+);
 async function reload() {
   const [s, t, r] = await Promise.all([
     api.OperationScripts(),
@@ -122,6 +146,11 @@ async function reload() {
   scripts.value = s || [];
   tasks.value = t || [];
   rules.value = r || [];
+  if (!primed.value) {
+    primed.value = true;
+    const builtin = scripts.value.find((script) => isBuiltinScript(script));
+    if (builtin && !scriptID.value && !name.value && !body.value) edit(builtin);
+  }
 }
 async function poll() {
   clearTimeout(timer);
@@ -164,7 +193,7 @@ watch(historyRule, () => {
 function saveScript() {
   action(async () => {
     const saved = await api.SaveOperationScript({
-      ID: scriptID.value,
+      ID: builtinSelected.value ? "" : scriptID.value,
       Name: name.value,
       Body: body.value,
     });
@@ -181,6 +210,7 @@ function prepare() {
       name.value,
       body.value,
       timeout.value,
+      props.servers,
     );
     preview.value = await api.PrepareOperation(request);
   });
@@ -291,14 +321,9 @@ async function readHistory(older = false) {
           <button @click="edit(null)"><Plus aria-hidden="true" />新建</button>
         </div>
         <p class="muted">
-          已保存 {{ scripts.length }} / 100 个脚本，每个上限 64
-          KiB。选择、编辑或保存脚本均不会执行。
+          已保存 {{ savedScripts }} / 100 个脚本，每个上限 64
+          KiB。内置脚本可直接使用，修改后请另存。选择、编辑或保存脚本均不会执行。
         </p>
-        <div v-if="!scripts.length" class="empty library-empty">
-          <FileCode2 aria-hidden="true" />
-          <strong>暂无本地脚本</strong>
-          编写并保存脚本后，可在这里复用。
-        </div>
         <div
           v-for="s in scripts"
           :key="s.ID"
@@ -306,7 +331,12 @@ async function readHistory(older = false) {
           :class="{ chosen: scriptID === s.ID }"
         >
           <button class="script-name" @click="edit(s)">
-            {{ s.Name }}</button><button
+            {{ s.Name
+            }}<small v-if="isBuiltinScript(s)" class="builtin-tag"
+              >内置</small
+            ></button
+          ><button
+            v-if="!isBuiltinScript(s)"
             :disabled="busy"
             :aria-label="`删除脚本 ${s.Name}`"
             @click="removal = { ...s, kind: 'script' }"
@@ -333,7 +363,13 @@ async function readHistory(older = false) {
         </label>
         <div class="editor-actions">
           <button :disabled="busy" @click="saveScript">
-            {{ scriptID ? "保存修改" : "保存至脚本库" }}</button><label
+            {{
+              builtinSelected
+                ? "另存为新脚本"
+                : scriptID
+                  ? "保存修改"
+                  : "保存至脚本库"
+            }}</button><label
             >单机超时（秒）<input
               v-model.number="timeout"
               type="number"
@@ -341,30 +377,58 @@ async function readHistory(older = false) {
               max="600"
           /></label>
         </div>
-        <h2>
-          选择执行目标 <small>{{ selected.length }} / 10</small>
-        </h2>
-        <p v-if="!targets.length" class="empty">
-          当前没有在线主机会话。仍可管理脚本和查看历史；请在连接主机后手动勾选目标。
+        <div class="card-heading target-heading">
+          <h2>
+            选择执行目标
+            <small>{{ selected.length }} / {{ limits.targets }}</small>
+          </h2>
+          <div class="target-actions">
+            <button :disabled="busy || !hosts.length" @click="selectAllServers">
+              全选服务器
+            </button>
+            <button :disabled="busy || !selected.length" @click="selected = []">
+              清空
+            </button>
+          </div>
+        </div>
+        <p v-if="!hosts.length" class="empty">
+          当前没有已配置服务器。仍可管理脚本和查看历史；请先添加服务器，再勾选部分主机或全选后检查连接。
         </p>
-        <label v-for="t in targets" :key="t.id" class="target-row"
-          ><input v-model="selected" type="checkbox" :value="t.id" /><span
-            ><strong>{{ t.server.Name || t.server.Host }}</strong
+        <label v-for="item in hosts" :key="item.server.ID" class="target-row"
+          ><input
+            v-model="selected"
+            type="checkbox"
+            :value="item.server.ID"
+            :disabled="
+              !selected.includes(item.server.ID) &&
+              selected.length >= limits.targets
+            "
+          /><span
+            ><strong>{{ item.server.Name || item.server.Host }}</strong
             ><small
-              >{{ t.server.User }}@{{ t.server.Host }}:{{ t.server.Port }} ·
-              {{ t.id }}</small
+              >{{ item.server.Group?.trim() || "默认分组" }} ·
+              {{ item.server.User }}@{{ item.server.Host }}:{{
+                item.server.Port
+              }}
+              · {{ item.online ? "已连接" : "未连接" }}</small
             ></span
           ></label
         >
         <p class="muted">
-          最多10台，全局并发3台。每台标准输出和错误输出各64KiB；到达上限关闭通道。不会自动提权，也不会请求密码或分配交互终端。
+          可勾选部分服务器，或全选已配置主机（最多{{
+            limits.targets
+          }}台）。审核前会逐台检查连接：已在线的直接复用，未连接的使用已保存凭据尝试连接。全部检查完成后，仅对连通成功的主机执行分析。全局并发3台。每台标准输出和错误输出各64KiB。不会提权，也不会弹出密码框或分配交互终端。
+          <template v-if="hosts.length > limits.targets">
+            当前已配置 {{ hosts.length }} 台，全选只会纳入前
+            {{ limits.targets }} 台。
+          </template>
         </p>
         <button
           class="primary"
           :disabled="busy || !selected.length"
           @click="prepare"
         >
-          审核目标与完整脚本
+          {{ busy ? "正在检查服务器连接…" : "检查连接并审核脚本" }}
         </button>
       </section>
     </div>
@@ -404,7 +468,7 @@ async function readHistory(older = false) {
           </details>
           <article
             v-for="r in task.Results"
-            :key="r.Target.SessionID"
+            :key="r.Target.ServerID || r.Target.SessionID"
             class="result-row"
           >
             <div class="card-heading">
@@ -558,15 +622,29 @@ async function readHistory(older = false) {
       >
         <h2 id="operation-confirm-title">二次确认：{{ preview.Name }}</h2>
         <p>
-          以下为固定快照，后续编辑不会改变本次执行。确认有效期至
-          {{ time(preview.ExpiresAt) }}。
+          已完成连接检查。以下为固定快照，后续编辑不会改变本次执行。确认有效期至
+          {{ time(preview.ExpiresAt) }}。仅对连通成功的主机执行。
         </p>
         <ul>
-          <li v-for="t in preview.Targets" :key="t.SessionID">
+          <li v-for="t in preview.Targets" :key="t.ServerID || t.SessionID">
             {{ t.Name }} · {{ t.User }}@{{ t.Host }}:{{ t.Port
             }}<small>服务器 {{ t.ServerID }} / 会话 {{ t.SessionID }}</small>
           </li>
         </ul>
+        <div v-if="preview.Failures?.length" class="check-failures">
+          <h3>未能连接，本次不会执行</h3>
+          <ul>
+            <li
+              v-for="item in preview.Failures"
+              :key="item.Target.ServerID || item.Target.Host"
+            >
+              {{ item.Target.Name }} · {{ item.Target.User }}@{{
+                item.Target.Host
+              }}:{{ item.Target.Port }}
+              <small>{{ item.Error }}</small>
+            </li>
+          </ul>
+        </div>
         <h3>即将执行的完整内容</h3>
         <pre>{{ preview.Body }}</pre>
         <p>
@@ -812,6 +890,19 @@ button[aria-pressed="true"],
   flex: 1;
   overflow-wrap: anywhere;
 }
+.builtin-tag {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.target-heading {
+  margin: 8px 0 4px;
+}
+.target-actions {
+  display: flex;
+  gap: 8px;
+}
 .script-editor label {
   display: flex;
   flex-direction: column;
@@ -997,6 +1088,16 @@ th {
 .automation-dialog li {
   padding: 8px 0;
   overflow-wrap: anywhere;
+}
+.check-failures {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+}
+.check-failures h3 {
+  margin: 0 0 6px;
+  color: var(--danger);
 }
 .dialog-actions {
   display: flex;

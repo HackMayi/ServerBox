@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRequest, onlineTargets } from "./automation.js";
+import {
+  analysisHosts,
+  buildRequest,
+  onlineTargets,
+  selectAllTargets,
+} from "./automation.js";
 const tab = (id, extra = {}) => ({
   id,
   state: "已连接",
@@ -11,6 +16,14 @@ const tab = (id, extra = {}) => ({
     User: "tester",
     Port: 22,
   },
+  ...extra,
+});
+const server = (id, extra = {}) => ({
+  ID: id,
+  Name: id,
+  Host: "example.invalid",
+  User: "tester",
+  Port: 22,
   ...extra,
 });
 test("only manually selected online host sessions enter a fixed request", () => {
@@ -36,7 +49,7 @@ test("strict limits reject duplicate hosts, stale targets, oversized scripts and
     buildRequest([tab("a")], ["a"], "x", "中".repeat(22000), 60),
   );
   assert.throws(() => buildRequest([tab("a")], ["a"], "x", "true", 1.5));
-  const tabs = Array.from({ length: 11 }, (_, i) => tab(String(i)));
+  const tabs = Array.from({ length: 51 }, (_, i) => tab(String(i)));
   assert.throws(() =>
     buildRequest(
       tabs,
@@ -48,4 +61,25 @@ test("strict limits reject duplicate hosts, stale targets, oversized scripts and
   );
   tabs[1].server.ID = tabs[0].server.ID;
   assert.throws(() => buildRequest(tabs, ["0", "1"], "x", "true", 60));
+});
+test("offline servers can be selected and all configured hosts stay within the batch limit", () => {
+  const servers = [server("a"), server("b"), server("c")];
+  const tabs = [tab("a")];
+  const hosts = analysisHosts(servers, tabs);
+  assert.equal(hosts.filter((item) => item.online).length, 1);
+  const request = buildRequest(tabs, ["b", "c"], "磁盘", "df -h", 180, servers);
+  assert.deepEqual(
+    request.Targets.map((item) => [item.ServerID, item.SessionID]),
+    [
+      ["b", ""],
+      ["c", ""],
+    ],
+  );
+  const many = Array.from({ length: 12 }, (_, i) => server(String(i)));
+  assert.equal(selectAllTargets(many).length, 12);
+  assert.equal(
+    selectAllTargets(Array.from({ length: 60 }, (_, i) => server(String(i))))
+      .length,
+    50,
+  );
 });

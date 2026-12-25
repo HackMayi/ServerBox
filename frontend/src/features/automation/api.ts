@@ -3,6 +3,7 @@ export interface OperationScript {
   ID: string;
   Name: string;
   Body: string;
+  Builtin?: boolean;
 }
 export interface OperationTarget {
   SessionID: string;
@@ -18,9 +19,14 @@ export interface OperationRequest {
   Body: string;
   TimeoutSeconds: number;
 }
+export interface OperationCheck {
+  Target: OperationTarget;
+  Error: string;
+}
 export interface OperationPreview extends OperationRequest {
   Token: string;
   ExpiresAt: number;
+  Failures?: OperationCheck[];
 }
 export interface OperationResult {
   Target: OperationTarget;

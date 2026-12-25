@@ -29,8 +29,20 @@ func TestOperationScriptsBoundedCRUD(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, err := a.OperationScripts()
-	if err != nil || len(list) != 1 || list[0].Body != s.Body {
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved *OperationScript
+	for i := range list {
+		if list[i].ID == s.ID {
+			saved = &list[i]
+		}
+	}
+	if saved == nil || saved.Body != s.Body || saved.Builtin {
 		t.Fatalf("%v %v", list, err)
+	}
+	if len(list) < 2 || !list[0].Builtin || list[0].Name != "磁盘空间分析" {
+		t.Fatalf("missing builtin disk script: %v", list)
 	}
 	if _, err = a.SaveOperationScript(OperationScript{Name: "x", Body: strings.Repeat("a", operationsScriptLimit+1)}); err == nil {
 		t.Fatal("accepted oversized script")
@@ -40,6 +52,22 @@ func TestOperationScriptsBoundedCRUD(t *testing.T) {
 	}
 	if len(a.OperationTasks()) != 0 {
 		t.Fatal("saving executed a task")
+	}
+}
+func TestBuiltinDiskScriptProtected(t *testing.T) {
+	a := operationTestApp(t)
+	list, err := a.OperationScripts()
+	if err != nil || len(list) != 1 || !list[0].Builtin || list[0].ID != builtinDiskScriptID {
+		t.Fatalf("%v %v", list, err)
+	}
+	if err := operationText(list[0].Name, list[0].Body); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.SaveOperationScript(list[0]); err == nil {
+		t.Fatal("builtin script overwritten")
+	}
+	if err = a.DeleteOperationScript(builtinDiskScriptID); err == nil {
+		t.Fatal("builtin script deleted")
 	}
 }
 func TestOperationValidation(t *testing.T) {
@@ -139,6 +167,32 @@ func TestOperationSnapshotReplacementAndExpiry(t *testing.T) {
 	m.plans[p.Token] = operationPlan{preview: p}
 	if _, err := a.StartOperation("token", true); err == nil {
 		t.Fatal("expired snapshot accepted")
+	}
+}
+func TestPrepareOperationChecksOfflineHosts(t *testing.T) {
+	a := operationTestApp(t)
+	live := Server{ID: "live", Name: "live", Host: "127.0.0.1", User: "tester", Port: 22}
+	offline := Server{ID: "offline", Name: "offline", Host: "bad host", User: "tester", Port: 22}
+	if err := a.Save([]Server{live, offline}); err != nil {
+		t.Fatal(err)
+	}
+	sess := &session{target: live, client: &ssh.Client{}}
+	a.sessions.Store("live-session", sess)
+	target := func(s Server, sessionID string) OperationTarget {
+		return OperationTarget{SessionID: sessionID, ServerID: s.ID, Name: s.Name, Host: s.Host, User: s.User, Port: s.Port}
+	}
+	preview, err := a.PrepareOperation(OperationRequest{Name: "磁盘", Body: "df -h", TimeoutSeconds: 30, Targets: []OperationTarget{target(live, ""), target(offline, "")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Targets) != 1 || preview.Targets[0].SessionID != "live-session" || preview.Targets[0].ServerID != live.ID {
+		t.Fatalf("live reuse failed: %+v", preview)
+	}
+	if len(preview.Failures) != 1 || preview.Failures[0].Target.ServerID != offline.ID || preview.Failures[0].Error == "" {
+		t.Fatalf("offline failure missing: %+v", preview.Failures)
+	}
+	if _, err = a.PrepareOperation(OperationRequest{Name: "磁盘", Body: "df -h", TimeoutSeconds: 30, Targets: []OperationTarget{target(offline, "")}}); err == nil {
+		t.Fatal("all offline hosts accepted")
 	}
 }
 func TestOperationsStopPreventsRestart(t *testing.T) {
