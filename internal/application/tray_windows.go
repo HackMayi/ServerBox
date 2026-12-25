@@ -87,7 +87,11 @@ func (t *systemTray) run(ctx context.Context) {
 	defer win.DestroyIcon(icon)
 	data := win.NOTIFYICONDATA{UID: 1, UFlags: win.NIF_ICON | win.NIF_MESSAGE | win.NIF_TIP, HIcon: icon, UCallbackMessage: trayEvent}
 	data.CbSize = uint32(unsafe.Sizeof(data))
-	tip, _ := windows.UTF16FromString("ServerBox · 单击打开，右键退出")
+	tipText := "ServerBox · 单击打开，右键退出"
+	if ProductDevelopment() {
+		tipText = "ServerBox 开发版 · 单击打开，右键退出"
+	}
+	tip, _ := windows.UTF16FromString(tipText)
 	copy(data.SzTip[:], tip)
 	restart := win.RegisterWindowMessage(trayString("TaskbarCreated"))
 	add := func() {

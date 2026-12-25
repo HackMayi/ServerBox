@@ -5,6 +5,8 @@ export interface ProductStatus {
   version: string;
   workspace: string;
   independent: boolean;
+  development: boolean;
+  dataDir: string;
   preferences: ProductPreferences;
   activeSSH: number;
 }

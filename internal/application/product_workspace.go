@@ -242,5 +242,5 @@ func (a *Application) NewWorkspaceWindow() (ProductStatus, error) {
 	}
 	go cmd.Wait()
 	ok = true
-	return ProductStatus{Version: ProductVersion, Workspace: id, Independent: true}, nil
+	return ProductStatus{Version: ProductVersion, Workspace: id, Independent: true, Development: ProductDevelopment(), DataDir: ProductDataDirName()}, nil
 }

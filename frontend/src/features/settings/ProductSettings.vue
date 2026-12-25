@@ -164,6 +164,10 @@ function newWorkspace() {
           ? `独立工作区 · ${status.workspace.slice(0, 8)}`
           : "主工作区"
       }}</strong>
+      <small v-if="status?.dataDir"
+        >配置目录：%APPDATA%\{{ status.dataDir
+        }}{{ status.development ? "（开发版，与正式版分开）" : "" }}</small
+      >
       <small
         >新窗口通过独立进程运行，并非原生同进程多窗口。会话不共享，配置为当前窗口的独立快照，不自动同步；加密凭据仅供同一
         Windows 用户使用。最多 8 个实例。</small

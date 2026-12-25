@@ -4,6 +4,12 @@ ServerBox 是面向 Linux 服务器日常运维的 Windows 桌面客户端，将
 
 项目采用 Go + Wails 构建桌面应用，前端使用 Vue 3 + TypeScript。当前版本为 `1.9.2`，仓库内的构建脚本面向 **Windows x64**。
 
+## 界面预览
+
+服务器总览按分组展示主机，便于区分同名的 `test` / `release`：
+
+![ServerBox 服务器总览](docs/screenshots/Snipaste_2026-12-25_14-14-20.png)
+
 ## 主要功能
 
 - **服务器管理**：服务器分组、收藏、SSH 配置导入，以及密码、私钥和本机 SSH Agent 认证，支持跳板连接。
@@ -162,13 +168,21 @@ node --test scripts/installer.test.mjs
 
 ## 配置存储与备份
 
-主配置目录使用 `os.UserConfigDir()/ServerBox`，Windows 上通常为：
+正式打包版本的主配置目录使用 `os.UserConfigDir()/ServerBox`，Windows 上通常为：
 
 ```text
 %APPDATA%\ServerBox
 ```
 
-独立工作区配置位于该目录下的 `workspaces/<ID>`。服务器信息、主机指纹、隧道及部分设置保存为 JSON；部分界面设置、常用命令及监控数据还使用 WebView 的 `localStorage`。
+本地编译、调试运行，以及 `npm run build` 生成的 `ServerBox-<版本>.exe` 使用独立目录：
+
+```text
+%APPDATA%\ServerBox-dev
+```
+
+只有安装包或发布 ZIP 中的 `ServerBox.exe` 使用正式目录。两套目录各自保存服务器、凭据、脚本、锁和 WebView 数据，互不读写。现有正式数据仍留在 `%APPDATA%\ServerBox`，不会自动复制到开发目录。
+
+独立工作区配置位于对应目录下的 `workspaces/<ID>`。服务器信息、主机指纹、隧道及部分设置保存为 JSON；部分界面设置、常用命令及监控数据还使用 WebView 的 `localStorage`。
 
 保存的登录密码、私钥口令和粘贴私钥使用 Windows DPAPI 保护。其他元数据并非全部加密，直接复制配置目录也不能保证跨 Windows 账户或跨机器恢复凭据。
 

@@ -1,19 +1,27 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from "vue";
 import { version } from "../../../package.json";
+import { api } from "../bridge/client.ts";
 import icon from "../shared/assets/serverbox.ico?url";
 
 defineProps({ closeToTray: Boolean });
 const runtime = window.runtime;
 const maximised = ref(false);
+const development = ref(false);
 
 async function syncWindow() {
   maximised.value = await runtime.WindowIsMaximised();
 }
 
-onMounted(() => {
+onMounted(async () => {
   syncWindow();
   window.addEventListener("resize", syncWindow);
+  try {
+    const status = await api.ProductSettings();
+    development.value = Boolean(status?.development);
+  } catch {
+    development.value = false;
+  }
 });
 onUnmounted(() => window.removeEventListener("resize", syncWindow));
 </script>
@@ -24,6 +32,7 @@ onUnmounted(() => window.removeEventListener("resize", syncWindow));
       <img :src="icon" alt="" draggable="false" />
       ServerBox
       <span>v{{ version }}</span>
+      <span v-if="development" class="dev">开发</span>
     </div>
     <button
       type="button"
@@ -86,6 +95,13 @@ onUnmounted(() => window.removeEventListener("resize", syncWindow));
   font:
     12px Consolas,
     monospace;
+}
+.brand .dev {
+  padding: 1px 6px;
+  border: var(--border);
+  border-radius: 999px;
+  color: var(--blue);
+  font: 11px/1.4 inherit;
 }
 .titlebar button {
   --wails-draggable: no-drag;

@@ -22,7 +22,7 @@ func main() {
 	}
 	workspace := flag.String("workspace", "", "独立工作区 ID（独立进程，会话与配置不自动同步）")
 	flag.Parse()
-	root := filepath.Join(dir, "ServerBox")
+	root := filepath.Join(dir, application.ProductDataDirName())
 	profile, release, err := application.OpenProductProfile(root, *workspace)
 	if err != nil {
 		panic(err)
@@ -32,10 +32,14 @@ func main() {
 	application.ConfigureProduct(a.Application, root, *workspace)
 	title := "ServerBox"
 	webviewPath := ""
-	if *workspace != "" {
+	if application.ProductDevelopment() {
+		title += " · 开发"
 		webviewPath = filepath.Join(profile, "webview")
 	}
 	if *workspace != "" {
+		if webviewPath == "" {
+			webviewPath = filepath.Join(profile, "webview")
+		}
 		title += " · 独立工作区 " + (*workspace)[:8]
 	}
 	err = wails.Run(&options.App{

@@ -21,6 +21,8 @@ type ProductStatus struct {
 	Version     string             `json:"version"`
 	Workspace   string             `json:"workspace"`
 	Independent bool               `json:"independent"`
+	Development bool               `json:"development"`
+	DataDir     string             `json:"dataDir"`
 	Preferences ProductPreferences `json:"preferences"`
 	ActiveSSH   int                `json:"activeSSH"`
 }
@@ -50,7 +52,7 @@ func (a *Application) ProductSettings() (ProductStatus, error) {
 	a.files.Unlock()
 	count := 0
 	a.sessions.Range(func(_, _ any) bool { count++; return true })
-	return ProductStatus{ProductVersion, p.workspace, p.workspace != "", preferences, count}, err
+	return ProductStatus{ProductVersion, p.workspace, p.workspace != "", ProductDevelopment(), ProductDataDirName(), preferences, count}, err
 }
 func (a *Application) SetProductSettings(preferences ProductPreferences) error {
 	a.files.Lock()
