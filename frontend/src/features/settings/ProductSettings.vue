@@ -1,15 +1,66 @@
 <script setup>
-import { inject, ref, watch } from "vue";
+import { computed, inject, nextTick, ref, watch } from "vue";
 import { api } from "../../bridge/client.ts";
 import { Download, RefreshCw, PanelsTopLeft } from "lucide-vue-next";
 
 const props = defineProps({ active: { type: Boolean, default: false } });
-const { feedback } = inject("workspace");
+const { feedback, tabs, close } = inject("workspace") || {};
 const status = ref(null);
 const update = ref(null);
 const downloaded = ref(null);
 const busy = ref(false);
 const confirmDownload = ref(null);
+const confirmSSH = ref(null);
+const disconnectSSH = ref(false);
+const sshAction = ref("");
+const phase = ref("");
+const received = ref(0);
+const total = ref(0);
+let stopDownload;
+const percent = computed(() => {
+  if (total.value <= 0) return 0;
+  return Math.min(100, Math.round((received.value / total.value) * 100));
+});
+const marquee = computed(
+  () =>
+    phase.value === "check" ||
+    phase.value === "checksum" ||
+    phase.value === "verify" ||
+    total.value <= 0,
+);
+const progressLabel = computed(() => {
+  if (phase.value === "check") return "正在检查更新…";
+  if (phase.value === "checksum") return "正在下载校验文件…";
+  if (phase.value === "verify") return "正在校验下载内容…";
+  if (phase.value === "download")
+    return total.value > 0 ? `正在下载 ${percent.value}%` : "正在下载更新包…";
+  return "";
+});
+function listenDownload() {
+  if (stopDownload !== undefined) return;
+  stopDownload =
+    globalThis.window?.runtime?.EventsOn?.("product:download", (event) => {
+      if (!phase.value) return;
+      phase.value = event?.phase || phase.value;
+      received.value = Number(event?.received) || 0;
+      total.value = Number(event?.total) || 0;
+    }) ?? null;
+}
+function applyPending(pending) {
+  if (!pending?.archive) return;
+  downloaded.value = pending;
+  update.value = {
+    version: pending.version,
+    available: true,
+    asset: "",
+    size: 0,
+    manualInstall: pending.manualInstall,
+  };
+}
+async function loadStatus() {
+  status.value = await api.ProductSettings();
+  applyPending(status.value?.pending);
+}
 
 async function run(title, action) {
   if (busy.value) return;
@@ -27,10 +78,13 @@ async function run(title, action) {
 watch(
   () => props.active,
   (active) => {
-    if (active)
-      run("读取更新设置", async () => {
-        status.value = await api.ProductSettings();
-      });
+    if (active) {
+      listenDownload();
+      run("读取更新设置", loadStatus);
+      return;
+    }
+    stopDownload?.();
+    stopDownload = undefined;
   },
   { immediate: true },
 );
@@ -45,18 +99,83 @@ function savePreference(event) {
 }
 function check() {
   run("检查更新", async () => {
-    update.value = await api.CheckProductUpdate();
-    downloaded.value = null;
-    return update.value.available
-      ? `发现版本 ${update.value.version}，下载需要确认。`
-      : "当前已是最新稳定版本。";
+    phase.value = "check";
+    received.value = 0;
+    total.value = 0;
+    try {
+      update.value = await api.CheckProductUpdate();
+      await loadStatus();
+      if (
+        update.value.available &&
+        status.value?.pending?.version === update.value.version
+      )
+        applyPending(status.value.pending);
+      else downloaded.value = null;
+      return update.value.available
+        ? downloaded.value
+          ? `版本 ${update.value.version} 已下载并校验，可直接安装。`
+          : `发现版本 ${update.value.version}，下载需要确认。`
+        : "当前已是最新稳定版本。";
+    } finally {
+      phase.value = "";
+    }
   });
 }
 function download() {
   confirmDownload.value.close();
   run("下载更新", async () => {
-    downloaded.value = await api.DownloadProductUpdate(true);
-    return "下载和 SHA-256 校验完成。";
+    phase.value = "checksum";
+    received.value = 0;
+    total.value = 0;
+    try {
+      downloaded.value = await api.DownloadProductUpdate(true);
+      return "下载和 SHA-256 校验完成。关闭应用后无需重新下载。";
+    } finally {
+      phase.value = "";
+    }
+  });
+}
+async function closeWorkspaceSSH() {
+  const ids = (tabs?.value || []).map((tab) => tab.id);
+  for (const id of ids) close?.(id);
+  await api.CloseProductSSH();
+  await nextTick();
+  status.value = await api.ProductSettings();
+}
+async function continueAfterSSH(action) {
+  status.value = await api.ProductSettings();
+  if ((status.value?.activeSSH || 0) > 0) {
+    sshAction.value = action;
+    disconnectSSH.value = false;
+    confirmSSH.value?.showModal();
+    return;
+  }
+  if (action === "install")
+    return run("安装更新", () => api.InstallProductUpdate(true));
+  return openDirectory();
+}
+function confirmSSHAction() {
+  if (!disconnectSSH.value) {
+    feedback.value.show(
+      "仍有活动 SSH 连接",
+      "请勾选断开当前 SSH，或先手动关闭连接后再继续。已下载的更新包会保留。",
+    );
+    return;
+  }
+  const action = sshAction.value;
+  confirmSSH.value?.close();
+  run(action === "install" ? "安装更新" : "打开下载目录", async () => {
+    await closeWorkspaceSSH();
+    if ((status.value?.activeSSH || 0) > 0)
+      throw new Error("仍有活动 SSH 连接，请手动关闭后重试");
+    if (action === "install") {
+      await api.InstallProductUpdate(true);
+      return;
+    }
+    await api.OpenUpdateDownload();
+    return downloaded.value?.installer
+      ? "已请求打开下载目录。请退出所有 ServerBox 工作区，手动运行安装器，完成后重新启动。"
+      : "已请求打开下载目录。请将 ZIP 解压到新目录后运行。";
   });
 }
 function openDirectory() {
@@ -96,7 +215,7 @@ function newWorkspace() {
     >
     <small
       >只检查版本，不会自动下载、安装或退出。下载通过 HTTPS，并验证 SHA-256 和
-      ZIP 内容。</small
+      ZIP 内容。已校验的更新包会保留，关闭应用后无需重新下载。</small
     >
     <div class="actions">
       <button type="button" :disabled="busy" @click="check">
@@ -110,6 +229,20 @@ function newWorkspace() {
       >
         <Download aria-hidden="true" />下载 v{{ update.version }}
       </button>
+    </div>
+    <div v-if="progressLabel" class="progress-block" role="status">
+      <small>{{ progressLabel }}</small>
+      <div
+        class="progress"
+        :class="{ marquee }"
+        role="progressbar"
+        :aria-valuemin="0"
+        :aria-valuemax="100"
+        :aria-valuenow="marquee ? undefined : percent"
+        :aria-label="progressLabel"
+      >
+        <i :style="marquee ? undefined : { width: `${percent}%` }"></i>
+      </div>
     </div>
     <dialog
       ref="confirmDownload"
@@ -134,6 +267,29 @@ function newWorkspace() {
         </button>
       </div>
     </dialog>
+    <dialog
+      ref="confirmSSH"
+      aria-labelledby="ssh-title"
+      aria-describedby="ssh-detail"
+    >
+      <strong id="ssh-title">仍有未断开的 SSH 连接</strong>
+      <small id="ssh-detail"
+        >当前工作区还有 {{ status?.activeSSH || 0 }} 个活动 SSH
+        连接。可以勾选后直接断开并继续；如果手动关闭，已下载的更新包会保留，不必重新下载。</small
+      >
+      <label class="check"
+        ><input v-model="disconnectSSH" type="checkbox" :disabled="busy" />断开当前工作区的
+        SSH 连接并继续</label
+      >
+      <div class="actions">
+        <button type="button" :disabled="busy" @click="confirmSSHAction">
+          继续
+        </button>
+        <button type="button" :disabled="busy" @click="confirmSSH.close()">
+          取消
+        </button>
+      </div>
+    </dialog>
     <div v-if="downloaded" class="confirmation">
       <strong>v{{ update.version }} 已就绪</strong>
       <template v-if="!downloaded.manualInstall">
@@ -144,7 +300,7 @@ function newWorkspace() {
         <button
           type="button"
           :disabled="busy"
-          @click="run('安装更新', () => api.InstallProductUpdate(true))"
+          @click="continueAfterSSH('install')"
         >
           安装更新并重启
         </button>
@@ -154,7 +310,11 @@ function newWorkspace() {
           ? "请在主工作区执行自动更新，或退出所有窗口后手动运行安装器。"
           : "此版本仅提供便携 ZIP，请解压到新目录后运行。"
       }}</small>
-      <button type="button" :disabled="busy" @click="openDirectory">
+      <button
+        type="button"
+        :disabled="busy"
+        @click="continueAfterSSH('directory')"
+      >
         打开下载目录，手动安装
       </button>
     </div>
@@ -176,7 +336,7 @@ function newWorkspace() {
         <PanelsTopLeft aria-hidden="true" />新建独立工作区窗口
       </button>
     </div>
-    <p v-if="busy" role="status">正在处理，请稍候…</p>
+    <p v-if="busy && !progressLabel" role="status">正在处理，请稍候…</p>
   </section>
 </template>
 
@@ -184,8 +344,6 @@ function newWorkspace() {
 .product-settings {
   display: grid;
   gap: 12px;
-  padding-block: 16px;
-  border-bottom: var(--border);
 }
 .heading,
 .actions {
@@ -243,16 +401,58 @@ dialog {
 dialog small {
   margin-block: 12px 20px;
 }
+dialog .check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 16px;
+  line-height: 1.5;
+}
 dialog .actions {
   justify-content: flex-end;
 }
 .confirmation,
-.workspace {
+.workspace,
+.progress-block {
   display: grid;
   gap: 10px;
   padding: 14px;
   background: var(--raised);
   border: var(--border);
   border-radius: 8px;
+}
+.progress {
+  position: relative;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--canvas);
+}
+.progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--blue);
+  transition: width 0.16s linear;
+}
+.progress.marquee i {
+  width: 38%;
+  animation: update-marquee 1.1s linear infinite;
+}
+@keyframes update-marquee {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress.marquee i {
+    width: 100%;
+    animation: none;
+    opacity: 0.7;
+  }
 }
 </style>

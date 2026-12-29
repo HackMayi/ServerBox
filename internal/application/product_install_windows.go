@@ -71,6 +71,7 @@ func (a *Application) InstallProductUpdate(confirmed bool) error {
 	if status.Independent || status.ActiveSSH > 0 {
 		return errors.New("请断开 SSH 并在主工作区安装更新")
 	}
+	a.restoreProductPending()
 	p := a.product()
 	p.Lock()
 	defer p.Unlock()

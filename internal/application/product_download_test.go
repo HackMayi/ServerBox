@@ -109,6 +109,22 @@ func TestProductInternalDownloadOffline(t *testing.T) {
 	}
 }
 
+func TestProductReadProgressReportsBytes(t *testing.T) {
+	body := bytes.Repeat([]byte("a"), 70<<10)
+	client := &http.Client{Transport: productRoundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})}
+	var reports [][2]int64
+	data, err := productReadProgress(context.Background(), client, productLatest, productMaxPackage, func(received, total int64) {
+		reports = append(reports, [2]int64{received, total})
+	})
+	if err != nil || len(data) != len(body) {
+		t.Fatal(err, len(data))
+	}
+	if len(reports) < 2 || reports[0][1] != int64(len(body)) || reports[len(reports)-1][0] != int64(len(body)) {
+		t.Fatal(reports)
+	}
+}
 func TestProductActiveSSHBlocksUpdateAction(t *testing.T) {
 	a := New(t.TempDir())
 	if err := a.InstallProductUpdate(false); err == nil {
@@ -120,5 +136,53 @@ func TestProductActiveSSHBlocksUpdateAction(t *testing.T) {
 	}
 	if err := a.OpenUpdateDownload(); err == nil || !strings.Contains(err.Error(), "SSH") {
 		t.Fatal(err)
+	}
+	a.CloseProductSSH()
+	status, err := a.ProductSettings()
+	if err != nil || status.ActiveSSH != 0 {
+		t.Fatal(status, err)
+	}
+}
+func TestProductPendingDownloadSurvivesRestart(t *testing.T) {
+	data := productTestZIP(t, "ServerBox.exe", "ServerBox-setup.exe")
+	name := "ServerBox-v1.9.8-windows-x64.zip"
+	base := "https://github.com/HackMayi/ServerBox/releases/download/v1.9.8/"
+	asset := productAsset{name, base + name, int64(len(data))}
+	sum := productAsset{name + ".sha256", base + name + ".sha256", 100}
+	client := &http.Client{Transport: productRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body := data
+		if r.URL.String() == sum.URL {
+			body = []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(data), name))
+		} else if r.URL.String() != asset.URL {
+			t.Fatal("unexpected request", r.URL)
+		}
+		return &http.Response{StatusCode: 200, ContentLength: int64(len(body)), Body: io.NopCloser(bytes.NewReader(body))}, nil
+	})}
+	dir := t.TempDir()
+	a := New(dir)
+	release := productRelease{Tag: "v1.9.8", Assets: []productAsset{asset, sum}}
+	a.product().release = &release
+	result, err := a.downloadProductRelease(context.Background(), client, asset, sum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(filepath.Join(dir, "product-pending.json")); err != nil {
+		t.Fatal(err)
+	}
+	b := New(dir)
+	status, err := b.ProductSettings()
+	if err != nil || status.Pending == nil || status.Pending.Version != "1.9.8" || status.Pending.Archive != result.Archive {
+		t.Fatal(status, err)
+	}
+	if b.product().download != result.Archive || b.product().release == nil {
+		t.Fatal("pending download was not restored")
+	}
+	if err = os.WriteFile(result.Installer, []byte("tampered"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := New(dir)
+	status, err = c.ProductSettings()
+	if err != nil || status.Pending != nil {
+		t.Fatal("tampered installer restored", status, err)
 	}
 }

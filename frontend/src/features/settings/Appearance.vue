@@ -64,8 +64,6 @@ watch([light, dark], () => {
 .appearance {
   display: grid;
   gap: 12px;
-  border-bottom: var(--border);
-  padding-bottom: 16px;
 }
 .modes {
   display: grid;

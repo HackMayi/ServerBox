@@ -129,6 +129,9 @@ func (a *Application) verify(addr string, key ssh.PublicKey) error {
 		}
 		return fmt.Errorf("%s 的主机指纹发生变化，已阻止连接。请向管理员核实。原指纹 %s，新指纹 %s", addr, old, fp)
 	}
+	if a.ctx == nil {
+		return errors.New("未知主机指纹，请先在 ServerBox 桌面端连接并核实指纹")
+	}
 	ans, err := runtime.MessageDialog(a.ctx, runtime.MessageDialogOptions{Title: "首次连接 · 核对服务器身份", Type: runtime.QuestionDialog, Message: addr + "\n" + key.Type() + "\n" + fp + "\n\n请与服务器管理员提供的指纹核对。一致时选择是，信任并保存。", Buttons: []string{"Yes", "No"}, DefaultButton: "No", CancelButton: "No"})
 	if err != nil {
 		return err

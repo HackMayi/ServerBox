@@ -27,7 +27,10 @@ const {
 <template>
   <dialog
     ref="modal"
-    :class="{ 'server-dialog': page === 'edit' }"
+    :class="{
+      'server-dialog': page === 'edit',
+      'settings-dialog': page === 'settings',
+    }"
     :aria-label="titles[page]"
     @cancel.prevent="!testing && hide()"
   >
@@ -103,6 +106,32 @@ const {
   </dialog>
 </template>
 <style scoped>
+.settings-dialog {
+  width: min(860px, calc(100vw - 24px));
+  height: min(680px, calc(92vh - 24px));
+  padding: 0;
+  overflow: hidden;
+}
+.settings-dialog form {
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+}
+.settings-dialog h3 {
+  flex: none;
+  justify-content: space-between;
+  padding: 13px 20px;
+  border-bottom: var(--border);
+  font-size: 17px;
+}
+.settings-dialog h3 button {
+  padding: 8px;
+  color: var(--muted);
+}
+.settings-dialog h3 button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
 .server-dialog {
   width: min(580px, calc(100vw - 24px));
   padding: 0;

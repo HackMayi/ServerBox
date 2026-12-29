@@ -9,6 +9,7 @@ export interface ProductStatus {
   dataDir: string;
   preferences: ProductPreferences;
   activeSSH: number;
+  pending?: ProductPending | null;
 }
 export interface ProductUpdate {
   version: string;
@@ -22,4 +23,7 @@ export interface ProductDownload {
   archive: string;
   installer: string;
   manualInstall: boolean;
+}
+export interface ProductPending extends ProductDownload {
+  version: string;
 }

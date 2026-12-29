@@ -35,7 +35,22 @@ export interface SSHConfigPreview {
   Source: string;
   Hosts: { Alias: string; Server: Server; Issues: string[] }[];
 }
+export interface MCPGrant {
+  service: string;
+  container: string;
+  directory: string;
+  file: string;
+  runbook: "" | "reload-nginx";
+  write: boolean;
+}
+export interface MCPPolicy {
+  enabled: boolean;
+  grants: Record<string, MCPGrant>;
+}
 export interface AppAPI {
+  MCPSettings(): Promise<MCPPolicy>;
+  SetMCPSettings(policy: MCPPolicy): Promise<void>;
+  MCPCursorConfig(): Promise<string>;
   SSHConfigOpen(): Promise<SSHConfigPreview | null>;
   SSHConfigImport(token: string, aliases: string[]): Promise<Server[]>;
   HistoryRules(): Promise<HistoryRule[]>;
@@ -53,6 +68,7 @@ export interface AppAPI {
   DownloadProductUpdate(confirmed: boolean): Promise<ProductDownload>;
   OpenUpdateDownload(): Promise<void>;
   InstallProductUpdate(confirmed: boolean): Promise<void>;
+  CloseProductSSH(): Promise<void>;
   NewWorkspaceWindow(): Promise<ProductStatus>;
   OperationScripts(): Promise<OperationScript[]>;
   SaveOperationScript(script: OperationScript): Promise<OperationScript>;

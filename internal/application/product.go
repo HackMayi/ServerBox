@@ -12,7 +12,7 @@ import (
 )
 
 // ProductVersion is supplied by the release builder.
-var ProductVersion = "1.9.6"
+var ProductVersion = "1.9.7"
 
 type ProductPreferences struct {
 	AutoCheckUpdates bool `json:"autoCheckUpdates"`
@@ -25,6 +25,7 @@ type ProductStatus struct {
 	DataDir     string             `json:"dataDir"`
 	Preferences ProductPreferences `json:"preferences"`
 	ActiveSSH   int                `json:"activeSSH"`
+	Pending     *ProductPending    `json:"pending,omitempty"`
 }
 type productState struct {
 	sync.Mutex
@@ -43,6 +44,7 @@ func (a *Application) product() *productState {
 	return p.(*productState)
 }
 func (a *Application) ProductSettings() (ProductStatus, error) {
+	pending := a.restoreProductPending()
 	p := a.product()
 	p.Lock()
 	defer p.Unlock()
@@ -52,7 +54,7 @@ func (a *Application) ProductSettings() (ProductStatus, error) {
 	a.files.Unlock()
 	count := 0
 	a.sessions.Range(func(_, _ any) bool { count++; return true })
-	return ProductStatus{ProductVersion, p.workspace, p.workspace != "", ProductDevelopment(), ProductDataDirName(), preferences, count}, err
+	return ProductStatus{ProductVersion, p.workspace, p.workspace != "", ProductDevelopment(), ProductDataDirName(), preferences, count, pending}, err
 }
 func (a *Application) SetProductSettings(preferences ProductPreferences) error {
 	a.files.Lock()
@@ -103,6 +105,24 @@ func StopProduct(a *Application) {
 			p.cancel()
 		}
 		p.Unlock()
+	}
+}
+func (a *Application) CloseProductSSH() {
+	var ids []string
+	a.sessions.Range(func(k, v any) bool {
+		ids = append(ids, k.(string))
+		return true
+	})
+	for _, id := range ids {
+		v, ok := a.sessions.Load(id)
+		if !ok {
+			continue
+		}
+		if s, ok := v.(*session); ok && s != nil {
+			a.Close(id)
+			continue
+		}
+		a.sessions.Delete(id)
 	}
 }
 func (a *Application) OpenUpdateDownload() error {

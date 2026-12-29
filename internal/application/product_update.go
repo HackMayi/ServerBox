@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 const productLatest = "https://api.github.com/repos/HackMayi/ServerBox/releases/latest"
@@ -86,6 +88,9 @@ func productClient() *http.Client {
 	}}
 }
 func productRead(ctx context.Context, client *http.Client, raw string, limit int64) ([]byte, error) {
+	return productReadProgress(ctx, client, raw, limit, nil)
+}
+func productReadProgress(ctx context.Context, client *http.Client, raw string, limit int64, report func(received, total int64)) ([]byte, error) {
 	if err := productURL(raw); err != nil {
 		return nil, err
 	}
@@ -113,14 +118,35 @@ func productRead(ctx context.Context, client *http.Client, raw string, limit int
 	if resp.StatusCode != http.StatusOK || resp.ContentLength > limit {
 		return nil, errors.New("更新响应状态或大小不合法")
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, errors.New("更新响应超过大小上限")
+	var data []byte
+	buf := make([]byte, 32<<10)
+	var received int64
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			received += int64(n)
+			if received > limit {
+				return nil, errors.New("更新响应超过大小上限")
+			}
+			data = append(data, buf[:n]...)
+			if report != nil {
+				report(received, resp.ContentLength)
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return nil, readErr
+		}
 	}
 	return data, nil
+}
+func (a *Application) emitProductDownload(phase string, received, total int64) {
+	if a.ctx == nil {
+		return
+	}
+	runtime.EventsEmit(a.ctx, "product:download", map[string]any{"phase": phase, "received": received, "total": total})
 }
 func productNewer(remote, current string) bool {
 	a := productVersionPattern.FindStringSubmatch(remote)
@@ -206,7 +232,11 @@ func (a *Application) checkProductUpdate(ctx context.Context) (ProductUpdate, er
 	}
 	p.Lock()
 	p.release = &release
+	if p.download != "" && filepath.Base(p.download) != productArchiveName(release.Tag) {
+		p.download = ""
+	}
 	p.Unlock()
+	a.restoreProductPending()
 	return ProductUpdate{strings.TrimPrefix(release.Tag, "v"), productNewer(release.Tag, ProductVersion), asset.Name, asset.Size, true}, nil
 }
 func productChecksum(data []byte, name string) (string, error) {
@@ -281,6 +311,7 @@ func (a *Application) DownloadProductUpdate(confirmed bool) (ProductDownload, er
 
 func (a *Application) downloadProductRelease(ctx context.Context, client *http.Client, asset, sum productAsset) (ProductDownload, error) {
 	p := a.product()
+	a.emitProductDownload("checksum", 0, sum.Size)
 	checksum, err := productRead(ctx, client, sum.URL, 4096)
 	if err != nil {
 		return ProductDownload{}, err
@@ -289,10 +320,24 @@ func (a *Application) downloadProductRelease(ctx context.Context, client *http.C
 	if err != nil {
 		return ProductDownload{}, err
 	}
-	data, err := productRead(ctx, client, asset.URL, productMaxPackage)
+	a.emitProductDownload("download", 0, asset.Size)
+	var lastReport time.Time
+	var lastReceived int64
+	data, err := productReadProgress(ctx, client, asset.URL, productMaxPackage, func(received, total int64) {
+		if total <= 0 {
+			total = asset.Size
+		}
+		now := time.Now()
+		if received < total && now.Sub(lastReport) < 80*time.Millisecond && received-lastReceived < 256<<10 {
+			return
+		}
+		lastReport, lastReceived = now, received
+		a.emitProductDownload("download", received, total)
+	})
 	if err != nil {
 		return ProductDownload{}, err
 	}
+	a.emitProductDownload("verify", int64(len(data)), asset.Size)
 	actual := sha256.Sum256(data)
 	if int64(len(data)) != asset.Size || fmt.Sprintf("%x", actual) != expected {
 		return ProductDownload{}, errors.New("下载大小或 SHA256 校验失败")
@@ -328,10 +373,18 @@ func (a *Application) downloadProductRelease(ctx context.Context, client *http.C
 			return ProductDownload{}, err
 		}
 	}
+	hash := sha256.Sum256(setup)
 	p.Lock()
 	p.download = archive
-	p.installerHash = sha256.Sum256(setup)
+	p.installerHash = hash
+	release := p.release
 	p.Unlock()
+	result := ProductDownload{dir, archive, installer, installer == "" || p.workspace != ""}
+	if release != nil {
+		if err = a.saveProductPending(*release, result, hash); err != nil {
+			return ProductDownload{}, err
+		}
+	}
 	ok = true
-	return ProductDownload{dir, archive, installer, installer == "" || p.workspace != ""}, nil
+	return result, nil
 }
