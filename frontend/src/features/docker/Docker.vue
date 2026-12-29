@@ -1,6 +1,7 @@
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
 import { computed, inject, ref, watch, onBeforeUnmount } from "vue";
+import SwarmPanel from "./SwarmPanel.vue";
 import {
   Boxes,
   RefreshCw,
@@ -16,7 +17,31 @@ const { feedback } = inject("workspace");
 const props = defineProps({ id: String, active: Boolean, server: Object });
 const emit = defineEmits(["logs", "shell"]);
 const api = () => bridgeApi;
-const tabs = ["容器", "镜像", "Compose"];
+const tabs = ["容器", "镜像", "Compose", "集群服务", "应用栈", "节点"];
+const swarmKinds = ["services", "stacks", "nodes"];
+const role = ref(""),
+  jump = ref(null),
+  swarmBusy = ref(false),
+  refreshKey = ref(0);
+const manager = computed(() => role.value === "manager");
+const roleHint = computed(
+  () =>
+    ({
+      worker: "当前为 Worker，请连接 Swarm Manager 管理集群。",
+      inactive: "当前 Docker 未启用 Swarm。",
+      unknown: "无法确认 Swarm 节点角色，请刷新后重试。",
+    })[role.value] || "正在检查 Swarm 节点角色…",
+);
+const managed = (c) => !!(c.SwarmID || c.SwarmName || c.TaskID || c.Stack);
+const removable = (c) => ["created", "exited", "dead"].includes(c.State);
+function openService(c, remove = false) {
+  if (!manager.value || !c.SwarmID || busy.value) return;
+  jump.value = { id: props.id, service: c.SwarmID, remove };
+  tab.value = 3;
+}
+function markUpdated() {
+  updated.value = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+}
 const states = {
   running: "运行中",
   exited: "已退出",
@@ -32,6 +57,9 @@ const verbs = {
   restart: "重启",
   pull: "拉取",
   remove: "删除",
+  removeContainer: "删除容器",
+  stopRemove: "停止并删除",
+  cleanupTask: "清理历史容器",
 };
 const tab = ref(0),
   query = ref(""),
@@ -57,7 +85,7 @@ const running = computed(
 const projects = computed(() => {
   const groups = new Map();
   for (const c of containers.value) {
-    if (!c.Project) continue;
+    if (!c.Project || managed(c)) continue;
     if (!groups.has(c.Project))
       groups.set(c.Project, { Name: c.Project, members: [] });
     groups.get(c.Project).members.push(c);
@@ -65,20 +93,25 @@ const projects = computed(() => {
   return [...groups.values()];
 });
 const rows = computed(() =>
-  [containers.value, images.value, projects.value][tab.value].filter((row) =>
-    [
-      row.Name,
-      row.ID,
-      row.Image,
-      row.Project,
-      row.Service,
-      row.Repository,
-      row.Tag,
-      row.Ports,
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.value.trim().toLowerCase()),
+  ([containers.value, images.value, projects.value][tab.value] || []).filter(
+    (row) =>
+      [
+        row.Name,
+        row.ID,
+        row.Image,
+        row.Project,
+        row.Service,
+        row.SwarmName,
+        row.SwarmID,
+        row.Stack,
+        row.TaskID,
+        row.Repository,
+        row.Tag,
+        row.Ports,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.value.trim().toLowerCase()),
   ),
 );
 const canStart = (c) => ["created", "exited"].includes(c.State);
@@ -112,6 +145,10 @@ watch(
   [() => props.id, () => props.active, tab],
   () => {
     invalidate();
+    role.value = "";
+    swarmBusy.value = false;
+    if (!connected.value || tab.value !== 3 || jump.value?.id !== props.id)
+      jump.value = null;
     containers.value = [];
     images.value = [];
     usage.value = {};
@@ -136,18 +173,34 @@ async function refresh() {
   error.value = "";
   statsMessage.value = "";
   try {
+    if (tab.value >= 3) {
+      const currentRole = await api().DockerSwarmRole(id);
+      if (token !== request) return;
+      role.value = currentRole;
+      if (!manager.value) jump.value = null;
+      refreshKey.value++;
+      return;
+    }
     if (tab.value === 1) {
       const data = await api().DockerImages(id);
       if (token !== request) return;
       images.value = data;
     } else {
-      const data = await api().DockerContainers(id);
+      const [data, currentRole] = await Promise.all([
+        api().DockerContainers(id),
+        tab.value === 0
+          ? api()
+              .DockerSwarmRole(id)
+              .catch(() => "unknown")
+          : "",
+      ]);
       if (token !== request) return;
+      role.value = currentRole;
       containers.value = data;
       if (selected.value && !data.some((c) => c.ID === selected.value))
         resetDetail();
     }
-    updated.value = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    markUpdated();
     if (tab.value === 0 && running.value) {
       statsMessage.value = "采集用量中…";
       try {
@@ -162,7 +215,12 @@ async function refresh() {
       }
     }
   } catch (e) {
-    if (token === request) error.value = String(e);
+    if (token !== request) return;
+    if (tab.value >= 3) {
+      role.value = "unknown";
+      jump.value = null;
+    }
+    error.value = String(e);
   } finally {
     if (token === request) {
       loading.value = false;
@@ -234,7 +292,7 @@ async function execute() {
       ><span class="host">{{ host }}</span
       ><span class="time">{{ updated && "更新于 " + updated }}</span
       ><button
-        :disabled="!connected || !!busy || loading"
+        :disabled="!connected || !!busy || swarmBusy || loading"
         @click="
           resetDetail();
           refresh();
@@ -248,10 +306,12 @@ async function execute() {
         v-for="(label, i) in tabs"
         :key="label"
         :aria-pressed="tab === i"
-        :disabled="!!busy"
+        :disabled="!!busy || swarmBusy"
         @click="tab = i"
       >
-        <component :is="[Container, Layers, Network][i]" />{{ label }}</button
+        <component
+          :is="[Container, Layers, Network, Boxes, Layers, Network][i]"
+        />{{ label }}</button
       ><label
         ><Search /><input
           v-model="query"
@@ -262,6 +322,24 @@ async function execute() {
     </div>
     <div class="scroll">
       <div v-if="!connected" class="empty">连接 SSH 后管理 Docker</div>
+      <template v-else-if="tab >= 3">
+        <div v-if="error" class="warning" role="alert">{{ error }}</div>
+        <div v-else-if="!manager" class="empty">{{ roleHint }}</div>
+        <SwarmPanel
+          v-else
+          :key="id + ':' + tab"
+          :id="id"
+          :kind="swarmKinds[tab - 3]"
+          :host="[host, server?.Host].filter(Boolean).join(' · ')"
+          :query="query"
+          :refresh-key="refreshKey"
+          :focusID="jump?.service"
+          :remove-on-open="jump?.remove"
+          @focused="jump = null"
+          @busy="swarmBusy = $event"
+          @updated="markUpdated"
+        />
+      </template>
       <template v-else>
         <div v-if="tab === 1" class="line pull">
           <input
@@ -289,7 +367,16 @@ async function execute() {
                 ? `${images.length} 条镜像记录`
                 : "按 Compose 标签分组 · 仅操作现有容器，不按依赖顺序编排"
           }}
-          <span v-if="tab === 0">{{ statsMessage }}</span>
+          <span v-if="tab === 0"
+            >{{ statsMessage }}
+            {{
+              manager
+                ? "Swarm · Manager"
+                : role === "worker" || role === "unknown"
+                  ? roleHint
+                  : ""
+            }}</span
+          >
         </div>
         <div v-if="busy" class="feedback" role="status">
           {{ busy }}
@@ -312,6 +399,11 @@ async function execute() {
                     :class="{ live: isRunning(c) }"
                     >{{ states[c.State] || c.State }}</span
                   >
+                </div>
+                <div v-if="managed(c)" class="sub">
+                  <span class="badge accent">Swarm</span>
+                  {{ c.SwarmName || c.SwarmID || "未知服务" }}
+                  <span v-if="c.Stack"> · 应用栈 {{ c.Stack }}</span>
                 </div>
                 <code>{{ c.Image }}</code>
                 <div class="sub">{{ c.Status }} · {{ c.ID.slice(0, 12) }}</div>
@@ -344,27 +436,74 @@ async function execute() {
                 @click="emit('shell', c.ID, c.Name)"
               >
                 <Terminal />终端</button
-              ><span class="space" /><button
-                v-if="canStart(c)"
-                class="accent"
-                :disabled="!!busy"
-                @click="ask('start', c.Name, [c])"
-              >
-                启动</button
-              ><template v-if="isRunning(c)"
-                ><button
-                  :disabled="!!busy"
-                  @click="ask('restart', c.Name, [c])"
+              ><span class="space" />
+              <template v-if="managed(c)">
+                <button
+                  :disabled="!manager || !!busy || !c.SwarmID"
+                  :title="manager ? '' : roleHint"
+                  @click="openService(c)"
                 >
-                  重启</button
-                ><button
+                  查看服务
+                </button>
+                <button
+                  v-if="
+                    ['exited', 'dead'].includes(c.State) &&
+                    c.TaskID &&
+                    c.SwarmID
+                  "
+                  class="danger"
+                  :disabled="!manager || !!busy"
+                  :title="manager ? '仅清理已核实结束的任务容器' : roleHint"
+                  @click="ask('cleanupTask', c.Name, [c])"
+                >
+                  清理历史容器
+                </button>
+                <button
+                  class="danger"
+                  :disabled="!manager || !!busy || !c.SwarmID"
+                  :title="manager ? '影响该服务的所有副本' : roleHint"
+                  @click="openService(c, true)"
+                >
+                  删除服务
+                </button>
+              </template>
+              <template v-else>
+                <button
+                  v-if="canStart(c)"
+                  class="accent"
+                  :disabled="!!busy"
+                  @click="ask('start', c.Name, [c])"
+                >
+                  启动</button
+                ><template v-if="isRunning(c)"
+                  ><button
+                    :disabled="!!busy"
+                    @click="ask('restart', c.Name, [c])"
+                  >
+                    重启</button
+                  ><button
+                    class="danger"
+                    :disabled="!!busy"
+                    @click="ask('stop', c.Name, [c])"
+                  >
+                    停止
+                  </button></template
+                >
+                <button
+                  v-if="removable(c) || isRunning(c)"
                   class="danger"
                   :disabled="!!busy"
-                  @click="ask('stop', c.Name, [c])"
+                  @click="
+                    ask(
+                      isRunning(c) ? 'stopRemove' : 'removeContainer',
+                      c.Name,
+                      [c],
+                    )
+                  "
                 >
-                  停止
-                </button></template
-              >
+                  {{ isRunning(c) ? "停止并删除" : "删除容器" }}
+                </button>
+              </template>
             </div>
             <div v-if="selected === c.ID" class="detail">
               <template v-if="detail">
@@ -456,6 +595,22 @@ async function execute() {
             <code>{{ t.Name }} {{ t.ID }}</code>
           </div>
         </div>
+        <p
+          v-if="
+            ['removeContainer', 'stopRemove', 'cleanupTask'].includes(
+              pending.action,
+            )
+          "
+          class="danger"
+        >
+          <template v-if="pending.action === 'stopRemove'"
+            >将先停止容器，中断服务。若删除失败，容器可能保持停止状态。</template
+          >
+          <template v-if="pending.action === 'cleanupTask'"
+            >仅清理本机已核实结束的任务容器，保留集群服务。无法确认任务状态时取消清理。</template
+          >
+          容器可写层数据将丢失，保留挂载的数据卷和镜像。
+        </p>
         <p v-if="pending.action === 'remove'">
           按镜像 ID 删除，不强制移除。多个标签或容器引用可能导致失败。
         </p>
@@ -581,7 +736,12 @@ dialog strong {
   height: 16px;
   flex: none;
 }
+.tools,
+.summary {
+  flex-wrap: wrap;
+}
 .tools label {
+  flex-basis: 150px;
   position: relative;
 }
 .tools label svg {

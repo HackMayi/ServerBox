@@ -234,7 +234,12 @@ async function download() {
         </button>
       </div>
       <div v-if="failure" role="alert">{{ failure }}</div>
-      <div ref="viewport" class="screen" tabindex="0" aria-label="日志内容">
+      <div
+        ref="viewport"
+        class="log-viewport"
+        tabindex="0"
+        aria-label="日志内容"
+      >
         <div v-if="!filtered.length" class="empty">
           {{
             rows.length
@@ -360,12 +365,12 @@ button:disabled {
   color: #fff;
   font: inherit;
 }
-.screen,
+.log-viewport,
 .empty {
   flex: 1;
   min-height: 0;
 }
-.screen {
+.log-viewport {
   overflow: auto;
   user-select: text;
   padding: 8px 0;

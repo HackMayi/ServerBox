@@ -47,6 +47,7 @@ test("模拟 SSH 会话、事件、取消和确认", async (t) => {
     Project: "demo",
   };
   const App = {
+    DockerSwarmRole: async () => "manager",
     DockerContainers: async () => [container],
     DockerStats: async () => [],
     DockerAction: async (...args) => calls.push(args),
@@ -72,6 +73,7 @@ test("模拟 SSH 会话、事件、取消和确认", async (t) => {
             .map((k) => [k, icons[k]])
         : [],
     ),
+    SwarmPanel: {},
     bridgeApi: App,
     window: { go: { main: { App } } },
     onBeforeUnmount: (fn) => {
@@ -113,6 +115,7 @@ test("模拟 SSH 会话、事件、取消和确认", async (t) => {
       return Vue.h("div");
     },
   });
+  app.component("SwarmPanel", bindings.SwarmPanel);
   for (const name of Object.keys(script.imports))
     if (name in icons) app.component(name, icons[name]);
   const { renderToString } = await import("vue/server-renderer");
@@ -127,7 +130,34 @@ test("模拟 SSH 会话、事件、取消和确认", async (t) => {
     ["logs", container.ID, "web"],
     ["shell", container.ID, "web"],
   ]);
-  vm.ask("stop", "web", [container]);
+  const task = {
+    ...container,
+    ID: "b".repeat(64),
+    SwarmID: "x".repeat(25),
+    SwarmName: "demo_api",
+    TaskID: "t".repeat(25),
+    State: "created",
+  };
+  App.DockerContainers = async () => [container, task];
+  App.DockerSwarmRole = async () => "worker";
+  await vm.refresh();
+  assert.equal(vm.projects.value[0].members.length, 1);
+  vm.openService(task, true);
+  assert.equal(vm.tab.value, 0);
+  assert.equal(vm.jump.value, null);
+  App.DockerSwarmRole = async () => "manager";
+  await vm.refresh();
+  vm.query.value = "demo_api";
+  assert.equal(vm.rows.value[0].ID, task.ID);
+  vm.openService(task, true);
+  assert.equal(vm.jump.value.service, task.SwarmID);
+  assert.equal(vm.jump.value.remove, true);
+  assert.equal(vm.tab.value, 3);
+  await Vue.nextTick();
+  vm.tab.value = 0;
+  await Vue.nextTick();
+  assert.equal(vm.jump.value, null);
+  vm.ask("stopRemove", "web", [container]);
   props.id = "other";
   props.active = false;
   await Vue.nextTick();

@@ -84,6 +84,28 @@ export interface DockerContainer {
   Ports: string;
   Project: string;
   Service: string;
+  SwarmID: string;
+  SwarmName: string;
+  TaskID: string;
+  Stack: string;
+}
+export interface SwarmRow {
+  ID: string;
+  Name: string;
+  Image: string;
+  Mode: string;
+  Replicas: string;
+  Ports: string;
+  Stack: string;
+  State: string;
+  Desired: string;
+  Node: string;
+  Role: string;
+  Availability: string;
+  Status: string;
+  Text: string;
+  Kind: string;
+  Revision: string;
 }
 export interface DockerStat {
   ID: string;

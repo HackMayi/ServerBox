@@ -4,6 +4,7 @@ import type {
   ListeningPort,
   ServiceInfo,
   DockerContainer,
+  SwarmRow,
   DockerStat,
   DockerImage,
   DockerDetail,
@@ -116,6 +117,20 @@ export interface AppAPI {
   DockerImages(id: string): Promise<DockerImage[]>;
   DockerInspect(id: string, target: string): Promise<DockerDetail>;
   DockerAction(id: string, action: string, target: string): Promise<void>;
+  DockerSwarmRole(id: string): Promise<"manager" | "worker" | "inactive">;
+  DockerSwarmList(
+    id: string,
+    kind: "services" | "stacks" | "nodes" | "tasks" | "logs" | "resources",
+    target: string,
+  ): Promise<SwarmRow[]>;
+  DockerSwarmAction(
+    id: string,
+    action:
+      "removeService" | "redeploy" | "scale" | "removeStack" | "availability",
+    target: string,
+    name: string,
+    value: string,
+  ): Promise<void>;
   StartLogs(
     id: string,
     container: string,

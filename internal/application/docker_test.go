@@ -58,8 +58,12 @@ func TestDockerLimits(t *testing.T) {
 	}
 }
 
+type dockerLabelFixture struct{ ID, Name, Names, Image, State, Status, Ports string }
+
+func (dockerLabelFixture) Label(key string) string { return key }
+
 func TestDockerProjection(t *testing.T) {
-	for _, cmd := range []string{dockerPS, dockerUsage, dockerImages, dockerInspect} {
+	for _, cmd := range []string{dockerPS, dockerUsage, dockerImages, dockerInspect, taskInspectCommand} {
 		if strings.Contains(cmd, "sudo") || strings.Contains(cmd, ".Config") || strings.Contains(cmd, ".Env") || strings.Contains(cmd, ".Command") {
 			t.Fatal(cmd)
 		}
@@ -68,10 +72,28 @@ func TestDockerProjection(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var out strings.Builder
+		if cmd == dockerPS {
+			if err := tpl.Execute(&out, dockerLabelFixture{}); err != nil {
+				t.Fatal(err)
+			}
+			var c DockerContainer
+			if json.Unmarshal([]byte(out.String()), &c) != nil || c.SwarmID != "com.docker.swarm.service.id" || c.SwarmName != "com.docker.swarm.service.name" || c.TaskID != "com.docker.swarm.task.id" || c.Stack != "com.docker.stack.namespace" {
+				t.Fatal(out.String())
+			}
+		}
+		if cmd == taskInspectCommand {
+			task := map[string]any{
+				"ID": "task", "ServiceID": "service", "DesiredState": "shutdown",
+				"Status": map[string]any{"State": "failed", "ContainerStatus": map[string]string{"ContainerID": "container"}},
+			}
+			if err := tpl.Execute(&out, task); err != nil || out.String() != `{"ID":"task","ServiceID":"service","Desired":"shutdown","State":"failed","ContainerID":"container"}` {
+				t.Fatal(out.String(), err)
+			}
+		}
 		if cmd != dockerInspect {
 			continue
 		}
-		var out strings.Builder
 		err = tpl.Execute(&out, map[string]any{"Config": map[string]any{"Env": "SECRET"}, "Mounts": []map[string]any{{"Source": "/a\"b", "RW": true, "Extra": "SECRET"}, {"Destination": "/data"}}})
 		if err != nil || strings.Contains(out.String(), "SECRET") {
 			t.Fatal(err)

@@ -14,7 +14,7 @@ import (
 
 // Project only the displayed fields on the host. Full inspect/ps data can include credentials.
 const (
-	dockerPS      = `docker container ls -a --no-trunc --format '{"ID":{{json .ID}},"Name":{{json .Names}},"Image":{{json .Image}},"State":{{json .State}},"Status":{{json .Status}},"Ports":{{json .Ports}},"Project":{{json (.Label "com.docker.compose.project")}},"Service":{{json (.Label "com.docker.compose.service")}}}'`
+	dockerPS      = `docker container ls -a --no-trunc --format '{"ID":{{json .ID}},"Name":{{json .Names}},"Image":{{json .Image}},"State":{{json .State}},"Status":{{json .Status}},"Ports":{{json .Ports}},"Project":{{json (.Label "com.docker.compose.project")}},"Service":{{json (.Label "com.docker.compose.service")}},"SwarmID":{{json (.Label "com.docker.swarm.service.id")}},"SwarmName":{{json (.Label "com.docker.swarm.service.name")}},"TaskID":{{json (.Label "com.docker.swarm.task.id")}},"Stack":{{json (.Label "com.docker.stack.namespace")}}}'`
 	dockerUsage   = `docker stats --no-stream --no-trunc --format '{"ID":{{json .ID}},"CPU":{{json .CPUPerc}},"Memory":{{json .MemUsage}},"MemPercent":{{json .MemPerc}}}'`
 	dockerImages  = `docker image ls --no-trunc --format '{"ID":{{json .ID}},"Repository":{{json .Repository}},"Tag":{{json .Tag}},"Size":{{json .Size}},"Created":{{json .CreatedSince}}}'`
 	dockerInspect = `docker container inspect --format '{"Created":{{json .Created}},"Started":{{json .State.StartedAt}},"ExitCode":{{json .State.ExitCode}},"RestartCount":{{json .RestartCount}},"Network":{{json .HostConfig.NetworkMode}},"RestartPolicy":{{json .HostConfig.RestartPolicy.Name}},"Mounts":[{{range $i,$m := .Mounts}}{{if $i}},{{end}}{"Type":{{json $m.Type}},"Source":{{json $m.Source}},"Destination":{{json $m.Destination}},"RW":{{json $m.RW}}}{{end}}]}' `
@@ -27,7 +27,10 @@ var (
 	dockerOverflow = errors.New("Docker 输出超过上限，请缩小数据规模后重试")
 )
 
-type DockerContainer struct{ ID, Name, Image, State, Status, Ports, Project, Service string }
+type DockerContainer struct {
+	ID, Name, Image, State, Status, Ports, Project, Service string
+	SwarmID, SwarmName, TaskID, Stack                       string
+}
 type DockerStat struct{ ID, CPU, Memory, MemPercent string }
 type DockerImage struct{ ID, Repository, Tag, Size, Created string }
 type DockerMount struct {
@@ -143,6 +146,10 @@ func dockerCommand(action, target string) (string, error) {
 		if dockerID.MatchString(target) {
 			return "docker container " + action + " " + target, nil
 		}
+	case "removeContainer":
+		if dockerID.MatchString(target) {
+			return "docker container rm " + target, nil
+		}
 	case "pull":
 		if len(target) <= 255 && dockerRef.MatchString(target) {
 			return "docker image pull " + target, nil
@@ -155,6 +162,9 @@ func dockerCommand(action, target string) (string, error) {
 	return "", dockerInvalid
 }
 func (a *Application) DockerAction(id, action, target string) error {
+	if action != "pull" && action != "remove" {
+		return containerAction(id, action, target, a.dockerRun, a.DockerSwarmRole)
+	}
 	cmd, err := dockerCommand(action, target)
 	if err != nil {
 		return err
