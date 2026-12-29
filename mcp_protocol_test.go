@@ -67,7 +67,7 @@ func TestMCPStdio(t *testing.T) {
 		"list_ports":      {"server": "fixture"},
 		"list_services":   {"server": "fixture", "target": "service"},
 		"list_containers": {"server": "fixture", "target": "container"},
-		"find_deployment": {"server": "fixture", "keyword": "api"},
+		"find_deployment": {"server": "fixture", "target": "/srv/app", "keyword": "api"},
 		"list_dir":        {"server": "fixture"},
 		"read_file":       {"server": "fixture", "target": "file"},
 		"update_file":     {"server": "fixture", "target": "file", "version": strings.Repeat("0", 64), "text": "{}"},

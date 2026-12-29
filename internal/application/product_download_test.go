@@ -145,8 +145,8 @@ func TestProductActiveSSHBlocksUpdateAction(t *testing.T) {
 }
 func TestProductPendingDownloadSurvivesRestart(t *testing.T) {
 	data := productTestZIP(t, "ServerBox.exe", "ServerBox-setup.exe")
-	name := "ServerBox-v1.9.8-windows-x64.zip"
-	base := "https://github.com/HackMayi/ServerBox/releases/download/v1.9.8/"
+	name := "ServerBox-v1.9.9-windows-x64.zip"
+	base := "https://github.com/HackMayi/ServerBox/releases/download/v1.9.9/"
 	asset := productAsset{name, base + name, int64(len(data))}
 	sum := productAsset{name + ".sha256", base + name + ".sha256", 100}
 	client := &http.Client{Transport: productRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -160,7 +160,7 @@ func TestProductPendingDownloadSurvivesRestart(t *testing.T) {
 	})}
 	dir := t.TempDir()
 	a := New(dir)
-	release := productRelease{Tag: "v1.9.8", Assets: []productAsset{asset, sum}}
+	release := productRelease{Tag: "v1.9.9", Assets: []productAsset{asset, sum}}
 	a.product().release = &release
 	result, err := a.downloadProductRelease(context.Background(), client, asset, sum)
 	if err != nil {
@@ -171,7 +171,7 @@ func TestProductPendingDownloadSurvivesRestart(t *testing.T) {
 	}
 	b := New(dir)
 	status, err := b.ProductSettings()
-	if err != nil || status.Pending == nil || status.Pending.Version != "1.9.8" || status.Pending.Archive != result.Archive {
+	if err != nil || status.Pending == nil || status.Pending.Version != "1.9.9" || status.Pending.Archive != result.Archive {
 		t.Fatal(status, err)
 	}
 	if b.product().download != result.Archive || b.product().release == nil {

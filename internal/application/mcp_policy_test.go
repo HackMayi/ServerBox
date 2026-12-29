@@ -14,24 +14,38 @@ import (
 func TestMCPPolicyReload(t *testing.T) {
 	dir := t.TempDir()
 	gui, reader := New(dir), New(dir)
-	grant := MCPGrant{Service: "nginx.service", Runbook: "reload-nginx", Write: true}
-	p := MCPPolicy{Enabled: true, Grants: map[string]MCPGrant{"server-id": grant}}
-	check := func(count int) {
+	full := mcpFullGrant()
+	check := func(want map[string]MCPGrant) {
 		t.Helper()
 		got, err := mcpGrants(reader)
-		if err != nil || len(got) != count || count == 1 && got["server-id"] != grant {
+		if err != nil || len(got) != len(want) {
 			t.Fatalf("grants %v, err %v", got, err)
 		}
+		for id, grant := range want {
+			if got[id] != grant {
+				t.Fatalf("grants %v, want %v", got, want)
+			}
+		}
 	}
-	check(0)
-	if err := gui.SetMCPSettings(p); err != nil {
-		t.Fatal(err)
-	}
-	check(0)
+	check(nil)
 	if err := gui.Save([]Server{{ID: "server-id"}, {ID: "unlisted"}}); err != nil {
 		t.Fatal(err)
 	}
-	check(1)
+	check(map[string]MCPGrant{"server-id": full, "unlisted": full})
+	settings, err := gui.MCPSettings()
+	if err != nil || !settings.Enabled || settings.Restricted {
+		t.Fatalf("default settings %#v, %v", settings, err)
+	}
+	if err := gui.SetMCPSettings(MCPPolicy{Enabled: true, Disabled: []string{"unlisted"}}); err != nil {
+		t.Fatal(err)
+	}
+	check(map[string]MCPGrant{"server-id": full})
+	grant := MCPGrant{Service: "nginx.service", Runbook: "reload-nginx", Write: true}
+	p := MCPPolicy{Enabled: true, Restricted: true, Grants: map[string]MCPGrant{"server-id": grant}}
+	if err := gui.SetMCPSettings(p); err != nil {
+		t.Fatal(err)
+	}
+	check(map[string]MCPGrant{"server-id": grant})
 	other := New(t.TempDir())
 	if got, err := mcpGrants(other); err != nil || len(got) != 0 {
 		t.Fatal("grant escaped its workspace", got, err)
@@ -40,12 +54,12 @@ func TestMCPPolicyReload(t *testing.T) {
 	if err := gui.SetMCPSettings(p); err != nil {
 		t.Fatal(err)
 	}
-	check(0)
+	check(nil)
 	p.Grants["server-id"] = MCPGrant{Runbook: "other"}
 	if err := gui.SetMCPSettings(p); err == nil {
 		t.Fatal("accepted unknown runbook")
 	}
-	check(0)
+	check(nil)
 	if err := os.WriteFile(filepath.Join(dir, mcpPolicyFile), []byte(`{"enabled":true,"grants":`), 0600); err != nil {
 		t.Fatal(err)
 	}

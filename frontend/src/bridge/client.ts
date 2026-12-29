@@ -42,9 +42,12 @@ export interface MCPGrant {
   file: string;
   runbook: "" | "reload-nginx";
   write: boolean;
+  all?: boolean;
 }
 export interface MCPPolicy {
   enabled: boolean;
+  restricted?: boolean;
+  disabled?: string[];
   grants: Record<string, MCPGrant>;
 }
 export interface AppAPI {

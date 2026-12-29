@@ -24,6 +24,10 @@ func TestMCPDispatchRejectsBeforeSession(t *testing.T) {
 		{"list_services", MCPGrant{}, nil},
 		{"find_deployment", MCPGrant{Directory: "/srv/web"}, map[string]any{"target": "../"}},
 		{"read_file", MCPGrant{File: "/srv/web/data/records.json"}, map[string]any{"target": "/etc/passwd"}},
+		{"read_file", mcpFullGrant(), map[string]any{"target": "/etc/passwd"}},
+		{"list_dir", mcpFullGrant(), map[string]any{"target": "/etc"}},
+		{"restart_service", mcpFullGrant(), map[string]any{"target": "ssh.service"}},
+		{"list_containers", mcpFullGrant(), map[string]any{"target": "web;id"}},
 		{"run_runbook", MCPGrant{Runbook: "reload-nginx"}, map[string]any{"target": "runbook"}},
 		{"run_runbook", MCPGrant{Runbook: "id"}, map[string]any{"target": "id"}},
 		{"run_runbook", MCPGrant{Runbook: "reload-nginx"}, map[string]any{"target": "reload-nginx", "command": "id"}},
@@ -111,6 +115,32 @@ func TestMCPDispatchCanceledCauseIsPrivate(t *testing.T) {
 func TestMCPDispatchValidOfflineRequests(t *testing.T) {
 	g := MCPGrant{Service: "web.service", Container: "web", Directory: "/srv/app", File: "/srv/app/data/records.json", Runbook: "reload-nginx"}
 	for tool, args := range map[string]map[string]any{"server_snapshot": nil, "list_processes": nil, "list_ports": nil, "list_services": nil, "list_containers": nil, "tail_log": {"source": "container", "target": "web"}, "find_deployment": {"keyword": "web"}, "list_dir": nil, "read_file": {"target": "file"}, "restart_service": {"target": "web.service"}, "update_file": {"target": "file", "text": "[]", "version": strings.Repeat("a", 64)}, "run_runbook": {"target": "reload-nginx"}} {
+		if _, err := mcpDispatch(context.Background(), nil, "", tool, args, g); !errors.Is(err, serviceDisconnected) {
+			t.Errorf("%s: %v", tool, err)
+		}
+	}
+}
+
+func TestMCPDispatchFullAccess(t *testing.T) {
+	g := mcpFullGrant()
+	roots, err := mcpDispatch(context.Background(), nil, "", "list_dir", nil, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := roots.([]map[string]any); len(got) != 3 || got[0]["name"] != "/srv" {
+		t.Fatalf("roots = %#v", roots)
+	}
+	for tool, args := range map[string]map[string]any{
+		"list_services":   nil,
+		"list_containers": nil,
+		"list_dir":        {"target": "/srv/app"},
+		"find_deployment": {"target": "/opt/app"},
+		"read_file":       {"target": "/srv/app/data/records.json"},
+		"update_file":     {"target": "/srv/app/data/records.json", "text": "[]", "version": strings.Repeat("a", 64)},
+		"restart_service": {"target": "web.service"},
+		"tail_log":        {"source": "service", "target": "web.service"},
+		"run_runbook":     {"target": "reload-nginx"},
+	} {
 		if _, err := mcpDispatch(context.Background(), nil, "", tool, args, g); !errors.Is(err, serviceDisconnected) {
 			t.Errorf("%s: %v", tool, err)
 		}

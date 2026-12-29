@@ -2,7 +2,7 @@
 
 ServerBox 是面向 Linux 服务器日常运维的 Windows 桌面客户端，将 SSH 终端、SFTP 文件管理、系统监控和常用管理操作集中在一个工作区中。
 
-项目采用 Go + Wails 构建桌面应用，前端使用 Vue 3 + TypeScript。当前版本为 `1.9.7`，仓库内的构建脚本面向 **Windows x64**。
+项目采用 Go + Wails 构建桌面应用，前端使用 Vue 3 + TypeScript。当前版本为 `1.9.8`，仓库内的构建脚本面向 **Windows x64**。
 
 ## 界面预览
 
@@ -67,7 +67,7 @@ npm run build
 脚本依次生成图标资源、构建前端并编译桌面程序。当前版本的输出文件为：
 
 ```text
-bin/github/1.9.7/ServerBox-1.9.7.exe
+bin/github/1.9.8/ServerBox-1.9.8.exe
 ```
 
 版本号从 `package.json` 读取。`npm run build:versioned` 与 `npm run build` 执行相同构建流程。
@@ -83,8 +83,8 @@ npm run release:pack
 当前版本的主要产物为：
 
 ```text
-bin/github/1.9.7/ServerBox-v1.9.7-windows-x64.zip
-bin/github/1.9.7/ServerBox-v1.9.7-windows-x64.zip.sha256
+bin/github/1.9.8/ServerBox-v1.9.8-windows-x64.zip
+bin/github/1.9.8/ServerBox-v1.9.8-windows-x64.zip.sha256
 ```
 
 ZIP 内的程序名为 `ServerBox.exe`。
@@ -98,8 +98,8 @@ npm run build:installer
 当前版本的主要产物为：
 
 ```text
-bin/github/1.9.7/ServerBox-v1.9.7-windows-x64-setup.exe
-bin/github/1.9.7/ServerBox-v1.9.7-windows-x64-setup.exe.sha256
+bin/github/1.9.8/ServerBox-v1.9.8-windows-x64-setup.exe
+bin/github/1.9.8/ServerBox-v1.9.8-windows-x64-setup.exe.sha256
 ```
 
 如需显式指定 Inno Setup 编译器，可设置 `ISCC_PATH`：
@@ -173,9 +173,9 @@ ServerBox 自带本地 stdio MCP 服务。客户端启动同一个 Windows 可�
 ### 安装、授权和配置
 
 1. 安装包含 MCP 功能的 Windows x64 安装包，或将对应发布 ZIP 中的 `ServerBox.exe` 解压到固定目录。用当前 Windows 用户打开桌面程序，在目标工作区添加服务器并核对 SSH 主机指纹。
-2. 打开「设置 → MCP 授权」，勾选「启用当前工作区的 MCP 授权」。页面会一次列出当前工作区的全部服务器，可同时勾选多台。按需填写服务、容器、授权目录或授权文件。例如，服务填 `nginx.service`，文件填 `/srv/shop/data/orders.json`。初次接入可保持「允许写操作」关闭，点击「保存授权」。授权不要求桌面端当前已连接该服务器。
+2. 打开「设置 → MCP 授权」。默认已启用当前工作区 MCP，并开放全部已配置服务器的现有工具权限。取消勾选可排除单台服务器；如需整体停用，关闭「启用当前工作区的 MCP」并保存。授权不要求桌面端当前已连接该服务器。
 3. 点击「复制 Cursor MCP 配置」。将 `serverbox` 条目合并到项目 `.cursor/mcp.json` 或用户目录 `~/.cursor/mcp.json` 的 `mcpServers` 对象中，保留已有服务。在 Cursor 的 MCP 设置中启用或重新加载 `serverbox`。
-4. 在 Cursor 中要求「调用 `list_servers` 列出已授权服务器」，从结果选择服务器标识。需要撤销时，在 ServerBox 中取消对应服务器授权，或关闭当前工作区授权并保存。
+4. 在 Cursor 中要求「调用 `list_servers` 列出可用服务器」，从结果选择服务器标识。需要撤销时，在 ServerBox 中取消对应服务器，或关闭当前工作区 MCP 并保存。
 
 以安装版主工作区为例，配置如下。将 `Alice` 和安装路径替换为本机实际值。独立工作区应使用桌面程序复制的配置，其中还包含 `--workspace=<ID>`。其他支持 stdio 的客户端使用相同的可执行文件路径和参数。
 
@@ -194,32 +194,32 @@ ServerBox 自带本地 stdio MCP 服务。客户端启动同一个 Windows 可�
 
 ### 读取与写入示例
 
-以下是 MCP 客户端的 `tools/call` 参数。将 `demo-id` 替换为 `list_servers` 返回的标识。服务日志示例读取最近 30 行；`source` 可选 `service` 或 `container`，对应目标须已授权。
+以下是 MCP 客户端的 `tools/call` 参数。将 `demo-id` 替换为 `list_servers` 返回的标识。服务日志示例读取最近 30 行；`source` 可选 `service` 或 `container`。
 
 ```json
 {"name":"tail_log","arguments":{"server":"demo-id","source":"service","target":"nginx.service","lines":30,"keyword":"ERROR"}}
 ```
 
-若要修改上例授权的订单文件，先读取其当前文本和版本。
+若要修改订单文件，先读取其当前文本和版本。默认权限下，`target` 使用完整路径。
 
 ```json
-{"name":"read_file","arguments":{"server":"demo-id","target":"file"}}
+{"name":"read_file","arguments":{"server":"demo-id","target":"/srv/shop/data/orders.json"}}
 ```
 
-核对返回的 `text`，在设置中为该服务器勾选「允许写操作」并保存。将下例的 `version` 替换为刚读到的完整版本值，将 `text` 替换为编辑后的**整个 JSON 文件**。更新成功后返回新版本。如果版本冲突，重新读取并将改动合并到最新文本。
+核对返回的 `text`。将下例的 `version` 替换为刚读到的完整版本值，将 `text` 替换为编辑后的**整个 JSON 文件**。写操作会弹出确认框。更新成功后返回新版本。如果版本冲突，重新读取并将改动合并到最新文本。
 
 ```json
-{"name":"update_file","arguments":{"server":"demo-id","target":"file","version":"<read_file 返回的 64 位小写十六进制值>","text":"{\"orders\":[{\"id\":101,\"status\":\"ready\"}]}"}}
+{"name":"update_file","arguments":{"server":"demo-id","target":"/srv/shop/data/orders.json","version":"<read_file 返回的 64 位小写十六进制值>","text":"{\"orders\":[{\"id\":101,\"status\":\"ready\"}]}"}}
 ```
 
 ### 可用工具与限制
 
 - `list_servers`、`resolve_server` 用于发现和定位服务器。`server_snapshot` 读取状态，`list_processes`、`list_ports`、`list_services` 和 `list_containers` 支持关键词筛选。
 - `tail_log` 默认取最近 50 行，范围为 1–200 行。`keyword` 在这些行的脱敏摘要中做不区分大小写的子串匹配，例如按 `ERROR` 筛选；返回条数可能少于请求行数。服务查询依赖远端 systemd 工具，容器查询依赖 Docker CLI 及相应权限。
-- `list_dir` 列出授权目录，`find_deployment` 在该目录及其直接子目录中识别 Docker、Compose 或 Helm 部署标记。文件和目录工具依赖远端 `/usr/bin/python3`。调用使用逻辑名 `directory`、`file` 或授权目标的名称。
-- `read_file` 仅支持已授权的 UTF-8 普通文件，扩展名为 `.txt`、`.md`、`.json` 或 `.csv`，大小上限 64 KiB。授权目录限于 `/srv/`、`/opt/` 或 `/var/www/` 下的合规路径。凭据文件、符号链接及可执行文件会被拒绝。
-- `update_file` 仅更新已有的 `/srv/<应用>/data/` 下授权业务 JSON，文件名须符合业务文件白名单，例如 `orders.json`、`records.json` 或 `inventory.json`。新旧内容均须为有效 JSON，更新时校验版本和 64 KiB 大小限制。
-- 写操作还包括 `restart_service`（授权服务）和 `run_runbook`（已授权的预置任务 `reload-nginx`）。所有操作均受远端登录用户权限约束，工具不接受任意 shell 命令。
+- `list_dir` 列出 `/srv`、`/opt` 或 `/var/www` 下的目录；省略 `target` 时返回这三个根目录。`find_deployment` 在指定目录及其直接子目录中识别 Docker、Compose 或 Helm 部署标记。文件和目录工具依赖远端 `/usr/bin/python3`。
+- `read_file` 仅支持上述目录中的 UTF-8 普通文件，扩展名为 `.txt`、`.md`、`.json` 或 `.csv`，大小上限 64 KiB。凭据文件、符号链接及可执行文件会被拒绝。
+- `update_file` 仅更新已有的 `/srv/<应用>/data/` 下业务 JSON，文件名须符合业务文件白名单，例如 `orders.json`、`records.json` 或 `inventory.json`。新旧内容均须为有效 JSON，更新时校验版本和 64 KiB 大小限制。
+- 写操作还包括 `restart_service`（具体 systemd 服务，不含受保护的系统服务）和 `run_runbook`（预置任务 `reload-nginx`）。写操作会弹出确认框。所有操作均受远端登录用户权限约束，工具不接受任意 shell 命令。未知主机指纹仍须先在桌面端连接并核实。
 
 ## 配置存储与备份
 

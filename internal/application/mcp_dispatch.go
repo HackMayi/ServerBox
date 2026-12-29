@@ -140,6 +140,14 @@ func mcpDirectory(dir string) bool {
 	return true
 }
 
+func mcpFolder(dir string) bool {
+	return dir == "/srv" || dir == "/opt" || dir == "/var/www" || mcpDirectory(dir)
+}
+
+func mcpContainerRef(name string) bool {
+	return mcpName.MatchString(name) || dockerID.MatchString(name)
+}
+
 func mcpDispatch(ctx context.Context, a *Application, sessionID, tool string, args map[string]any, scope MCPGrant) (any, error) {
 	p, err := mcpArguments(tool, args)
 	if err != nil {
@@ -198,16 +206,31 @@ func mcpDispatch(ctx context.Context, a *Application, sessionID, tool string, ar
 		request := map[string]string{"tool": tool}
 		switch tool {
 		case "list_dir", "find_deployment":
-			if !mcpDirectory(scope.Directory) || (p.target != "" && !mcpPathTarget(p.target, "directory", scope.Directory)) {
+			dir := scope.Directory
+			if scope.All {
+				dir = p.target
+				if dir == "" && tool == "list_dir" {
+					return []map[string]any{{"name": "/srv", "directory": true}, {"name": "/opt", "directory": true}, {"name": "/var/www", "directory": true}}, nil
+				}
+				if !mcpFolder(dir) {
+					return nil, mcpDenied
+				}
+			} else if !mcpDirectory(scope.Directory) || (p.target != "" && !mcpPathTarget(p.target, "directory", scope.Directory)) {
 				return nil, mcpDenied
 			}
-			request["path"] = scope.Directory
+			request["path"] = dir
 			request["keyword"] = p.keyword
 		default:
-			if !mcpPathTarget(p.target, "file", scope.File) || !mcpReadableFile(scope.File) || (tool == "update_file" && !mcpBusinessFile.MatchString(scope.File)) {
+			file := scope.File
+			if scope.All {
+				file = p.target
+			} else if !mcpPathTarget(p.target, "file", scope.File) {
 				return nil, mcpDenied
 			}
-			request["path"] = scope.File
+			if !mcpReadableFile(file) || (tool == "update_file" && !mcpBusinessFile.MatchString(file)) {
+				return nil, mcpDenied
+			}
+			request["path"] = file
 			if tool == "update_file" {
 				if !json.Valid([]byte(p.text)) || !mcpVersion.MatchString(p.version) {
 					return nil, mcpDenied
@@ -222,15 +245,38 @@ func mcpDispatch(ctx context.Context, a *Application, sessionID, tool string, ar
 		return a.mcpFileRequest(ctx, sessionID, s, request)
 	case "list_containers", "tail_log":
 		if tool == "list_containers" || p.source == "container" {
-			if !mcpName.MatchString(scope.Container) || !mcpBound(p.target, "container", scope.Container, tool == "list_containers") {
+			name := scope.Container
+			if scope.All {
+				if tool == "list_containers" && p.target == "" {
+					out, err := run(dockerPS, 2<<20)
+					if err != nil {
+						return nil, err
+					}
+					rows, err := dockerRows[DockerContainer]([]byte(out))
+					if err != nil {
+						return nil, err
+					}
+					listed := []map[string]string{}
+					for _, row := range rows {
+						if mcpMatch(p.keyword, row.ID, row.Name, row.State, row.Status) {
+							listed = append(listed, map[string]string{"id": row.ID, "name": row.Name, "state": row.State})
+						}
+					}
+					return listed, nil
+				}
+				name = p.target
+			} else if !mcpBound(p.target, "container", name, tool == "list_containers") {
 				return nil, mcpDenied
 			}
-			out, err := run(`docker container inspect --format '{{.Id}} {{.Name}} {{.State.Status}}' -- `+scope.Container, 1024)
+			if !mcpContainerRef(name) {
+				return nil, mcpDenied
+			}
+			out, err := run(`docker container inspect --format '{{.Id}} {{.Name}} {{.State.Status}}' -- `+name, 1024)
 			if err != nil {
 				return nil, err
 			}
 			f := strings.Fields(out)
-			if len(f) != 3 || !dockerID.MatchString(f[0]) || (scope.Container != f[0] && "/"+scope.Container != f[1]) {
+			if len(f) != 3 || !dockerID.MatchString(f[0]) || (name != f[0] && "/"+name != f[1]) {
 				return nil, mcpDenied
 			}
 			if tool == "list_containers" {
@@ -248,14 +294,33 @@ func mcpDispatch(ctx context.Context, a *Application, sessionID, tool string, ar
 	case "list_services", "restart_service", "run_runbook":
 		name := scope.Service
 		if tool == "run_runbook" {
-			if scope.Runbook != "reload-nginx" || p.target != scope.Runbook {
+			if p.target != "reload-nginx" || (!scope.All && scope.Runbook != "reload-nginx") {
 				return nil, mcpDenied
 			}
 			name = "nginx.service"
+		} else if scope.All {
+			if tool == "list_services" && p.target == "" {
+				out, err := run(serviceList, 2<<20)
+				if err != nil {
+					return nil, err
+				}
+				rows, err := parseServices(out)
+				if err != nil {
+					return nil, err
+				}
+				listed := []map[string]string{}
+				for _, row := range rows {
+					if mcpMatch(p.keyword, row.Name, row.State, row.Description) {
+						listed = append(listed, map[string]string{"name": row.Name, "state": row.State})
+					}
+				}
+				return listed, nil
+			}
+			name = p.target
 		} else if !mcpBound(p.target, "service", name, tool == "list_services") {
 			return nil, mcpDenied
 		}
-		if !validService(name) || strings.HasSuffix(name, "@.service") {
+		if !validService(name) || strings.HasSuffix(name, "@.service") || (tool == "restart_service" && protectedService(name)) {
 			return nil, mcpDenied
 		}
 		out, err := run(serviceCtl+"show --property=Id,Names,ActiveState -- "+name, 16<<10)

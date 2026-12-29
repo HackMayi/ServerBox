@@ -17,11 +17,18 @@ type MCPGrant struct {
 	File      string `json:"file"`
 	Runbook   string `json:"runbook"`
 	Write     bool   `json:"write"`
+	All       bool   `json:"all,omitempty"`
 }
 
 type MCPPolicy struct {
-	Enabled bool                `json:"enabled"`
-	Grants  map[string]MCPGrant `json:"grants"`
+	Enabled    bool                `json:"enabled"`
+	Restricted bool                `json:"restricted,omitempty"`
+	Disabled   []string            `json:"disabled,omitempty"`
+	Grants     map[string]MCPGrant `json:"grants"`
+}
+
+func mcpFullGrant() MCPGrant {
+	return MCPGrant{All: true, Write: true, Runbook: "reload-nginx"}
 }
 
 // MCPProfile resolves an existing workspace without acquiring the GUI's exclusive lock.
@@ -43,6 +50,11 @@ func MCPProfile(root, workspace string) (string, error) {
 }
 
 func (p MCPPolicy) validate() error {
+	for _, id := range p.Disabled {
+		if strings.TrimSpace(id) == "" {
+			return errors.New("服务器 ID 不能为空")
+		}
+	}
 	for id, g := range p.Grants {
 		if strings.TrimSpace(id) == "" {
 			return errors.New("服务器 ID 不能为空")
@@ -69,7 +81,7 @@ func (p MCPPolicy) validate() error {
 func (a *Application) MCPSettings() (MCPPolicy, error) {
 	a.files.Lock()
 	defer a.files.Unlock()
-	p := MCPPolicy{Grants: map[string]MCPGrant{}}
+	p := MCPPolicy{Enabled: true, Grants: map[string]MCPGrant{}}
 	if err := productSafeDirectory(a.dir); err != nil {
 		return MCPPolicy{}, err
 	}
@@ -116,8 +128,19 @@ func mcpGrants(a *Application) (map[string]MCPGrant, error) {
 	if err := a.load("servers.json", &servers); err != nil {
 		return nil, err
 	}
+	blocked := map[string]bool{}
+	for _, id := range p.Disabled {
+		blocked[id] = true
+	}
 	active := make(map[string]MCPGrant)
 	for _, server := range servers {
+		if blocked[server.ID] {
+			continue
+		}
+		if !p.Restricted {
+			active[server.ID] = mcpFullGrant()
+			continue
+		}
 		if grant, ok := p.Grants[server.ID]; ok {
 			active[server.ID] = grant
 		}

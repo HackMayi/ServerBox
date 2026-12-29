@@ -60,12 +60,15 @@ func mcpAudit(a *Application, tool, id, state string) error {
 }
 
 func mcpConfirm(s Server, scope MCPGrant, tool string, args map[string]any) error {
-	target := scope.Service
-	if tool == "run_runbook" {
-		target = scope.Runbook
-	}
-	if tool == "update_file" {
-		target = scope.File
+	target, _ := args["target"].(string)
+	if target == "" {
+		target = scope.Service
+		if tool == "run_runbook" {
+			target = scope.Runbook
+		}
+		if tool == "update_file" {
+			target = scope.File
+		}
 	}
 	message := fmt.Sprintf("服务器 %s (%s@%s:%d)\n操作 %s\n目标 %s", strconv.QuoteToASCII(s.Group+"/"+s.Name), strconv.Quote(s.User), strconv.Quote(s.Host), s.Port, tool, strconv.Quote(target))
 	if tool == "update_file" {

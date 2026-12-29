@@ -124,7 +124,7 @@ func (f *mcpSSHFixture) serve(conn net.Conn, cfg *ssh.ServerConfig) {
 
 func (f *mcpSSHFixture) policy(t *testing.T, enabled, write bool) {
 	t.Helper()
-	if err := f.a.SetMCPSettings(MCPPolicy{Enabled: enabled, Grants: map[string]MCPGrant{f.server.ID: {Service: "web.service", Write: write}}}); err != nil {
+	if err := f.a.SetMCPSettings(MCPPolicy{Enabled: enabled, Restricted: true, Grants: map[string]MCPGrant{f.server.ID: {Service: "web.service", Write: write}}}); err != nil {
 		t.Fatal(err)
 	}
 }
