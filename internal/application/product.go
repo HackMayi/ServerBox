@@ -12,7 +12,7 @@ import (
 )
 
 // ProductVersion is supplied by the release builder.
-var ProductVersion = "1.9.5"
+var ProductVersion = "1.9.6"
 
 type ProductPreferences struct {
 	AutoCheckUpdates bool `json:"autoCheckUpdates"`
