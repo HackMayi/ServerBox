@@ -1,5 +1,6 @@
 <script setup>
 import { api as bridgeApi } from "../../bridge/client.ts";
+import TeamWorkspace from "./TeamWorkspace.vue";
 import { groupServers } from "../servers/groupServers.js";
 import { computed, inject, nextTick, onMounted, onUnmounted, ref } from "vue";
 import {
@@ -20,30 +21,42 @@ import {
   Terminal,
 } from "lucide-vue-next";
 
-const setupChoices = [
+const setupGroups = [
   {
-    mode: "deploy",
-    icon: Server,
-    title: "部署新网关",
-    detail: "在 Linux 服务器上安装团队网关",
+    label: "管理员入口",
+    icon: Shield,
+    items: [
+      {
+        mode: "deploy",
+        icon: Server,
+        title: "部署新网关",
+        detail: "在 Linux 服务器上安装团队网关",
+      },
+      {
+        mode: "connect",
+        icon: PlugZap,
+        title: "连接已有网关",
+        detail: "使用网关地址和管理员令牌连接",
+      },
+    ],
   },
   {
-    mode: "connect",
-    icon: PlugZap,
-    title: "连接已有网关",
-    detail: "使用网关地址和管理员令牌连接",
-  },
-  {
-    mode: "import",
-    icon: KeyRound,
-    title: "导入授权包",
-    detail: "使用管理员提供的 .sbaccess 文件加入团队",
-  },
-  {
-    mode: "backup",
-    icon: Archive,
-    title: "导入网关备份",
-    detail: "使用备份文件和口令恢复网关配置",
+    label: "加入或恢复",
+    icon: Users,
+    items: [
+      {
+        mode: "import",
+        icon: KeyRound,
+        title: "导入授权包",
+        detail: "使用管理员提供的 .sbaccess 文件加入团队",
+      },
+      {
+        mode: "backup",
+        icon: Archive,
+        title: "导入网关备份",
+        detail: "使用备份文件和口令恢复网关配置",
+      },
+    ],
   },
 ];
 const props = defineProps({
@@ -54,6 +67,15 @@ const api = bridgeApi;
 const { feedback } = inject("workspace");
 const busy = ref(false);
 const status = ref(null);
+const page = ref("servers");
+const loading = ref(true);
+const memberQuery = ref("");
+const visibleMembers = computed(() => {
+  const query = memberQuery.value.trim().toLowerCase();
+  return (status.value?.members || []).filter((m) =>
+    m.name.toLowerCase().includes(query),
+  );
+});
 const wizardStep = ref(1);
 const setupMode = ref("");
 const hostSource = ref("saved");
@@ -82,6 +104,16 @@ const connect = ref({
 const backupPass = ref("");
 const backupPass2 = ref("");
 const memberName = ref("");
+const creating = ref(false);
+const initialGrants = ref([]);
+function openCreate() {
+  const ids = (status.value.servers || []).map((s) => s.id);
+  initialGrants.value = selectedServers.value.length
+    ? ids.filter((id) => selectedServers.value.includes(id))
+    : ids;
+  memberName.value = "";
+  creating.value = true;
+}
 const removal = ref(null);
 const removeDialog = ref(null);
 const selectedServers = ref([]);
@@ -153,16 +185,36 @@ function listenDeploy() {
 }
 
 async function refresh() {
-  status.value = await api.GatewayStatus();
+  const next = await api.GatewayStatus();
+  if (
+    next.profile?.role !== status.value?.profile?.role ||
+    next.profile?.url !== status.value?.profile?.url
+  ) {
+    page.value = "servers";
+    selectedServers.value = [];
+    creating.value = false;
+    memberQuery.value = "";
+  }
+  status.value = next;
   if (status.value?.members) {
     for (const m of status.value.members) {
       grantServers.value[m.id] = [...(m.servers || [])];
     }
   }
 }
+async function reload() {
+  loading.value = true;
+  try {
+    await refresh();
+  } catch (e) {
+    feedback.show("团队状态读取失败", String(e));
+  } finally {
+    loading.value = false;
+  }
+}
 onMounted(() => {
   listenDeploy();
-  refresh().catch((e) => feedback.show("团队状态读取失败", String(e)));
+  reload();
 });
 onUnmounted(() => stopDeploy?.());
 
@@ -319,15 +371,28 @@ function deployPayload() {
 }
 </script>
 <template>
-  <div class="team" :aria-busy="busy">
+  <div class="team" :aria-busy="busy || loading">
     <div class="sheet">
       <div class="card-head">
         <h1><Users />团队网关</h1>
-        <button :disabled="busy" @click="refresh"><RefreshCw />刷新</button>
+        <button :disabled="busy || loading" @click="reload">
+          <RefreshCw />{{ loading ? "刷新中…" : "刷新" }}
+        </button>
       </div>
-
-      <section v-if="!status?.configured" class="card">
-        <h2 v-if="wizardStep === 1">选择接入方式</h2>
+      <p v-if="!status" class="empty" role="status">
+        {{ loading ? "正在读取网关状态…" : "无法读取网关状态，请刷新重试。" }}
+      </p>
+      <section
+        v-else-if="!status.configured"
+        class="setup"
+        :class="{ editing: wizardStep > 1 }"
+      >
+        <div v-if="wizardStep === 1" class="intro">
+          <h2>接入团队</h2>
+          <p class="hint">
+            已有授权包可直接加入团队。管理服务器和成员，请使用管理员入口。
+          </p>
+        </div>
         <ol v-else class="wizard" aria-label="网关设置步骤">
           <li
             v-for="(label, index) in wizardLabels"
@@ -348,20 +413,27 @@ function deployPayload() {
         </ol>
 
         <div v-if="wizardStep === 1" class="choices">
-          <button
-            v-for="choice in setupChoices"
-            :key="choice.mode"
-            type="button"
-            class="choice"
-            @click="chooseMode(choice.mode)"
+          <div
+            v-for="group in setupGroups"
+            :key="group.label"
+            class="choice-group"
           >
-            <component :is="choice.icon" aria-hidden="true" />
-            <span
-              ><strong>{{ choice.title }}</strong
-              ><small>{{ choice.detail }}</small></span
+            <h3><component :is="group.icon" />{{ group.label }}</h3>
+            <button
+              v-for="choice in group.items"
+              :key="choice.mode"
+              type="button"
+              class="choice"
+              @click="chooseMode(choice.mode)"
             >
-            <ChevronRight aria-hidden="true" />
-          </button>
+              <component :is="choice.icon" aria-hidden="true" />
+              <span
+                ><strong>{{ choice.title }}</strong
+                ><small>{{ choice.detail }}</small></span
+              >
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <form
@@ -638,216 +710,301 @@ function deployPayload() {
         <p v-if="status.error" class="error">{{ status.error }}</p>
       </section>
 
-      <section v-if="status?.configured" class="card">
-        <h2><Archive />网关备份</h2>
-        <div class="row fields">
-          <label>备份口令<input v-model="backupPass" type="password" /></label>
-          <label
-            >确认口令<input
-              v-model="backupPass2"
-              type="password"
-              placeholder="仅导出时需要"
-          /></label>
-        </div>
-        <div class="row actions">
-          <button :disabled="busy" @click="exportGateway">
-            <Download />导出网关
-          </button>
-          <button :disabled="busy" @click="importGateway">
-            <Upload />导入网关
-          </button>
-        </div>
-      </section>
-
-      <section v-if="admin" class="card">
-        <div class="card-head">
-          <h2><Server />接入服务器</h2>
-          <button v-if="directServers.length" type="button" @click="toggleAll">
-            {{ allSelected ? "取消全选" : "全选" }}
-          </button>
-        </div>
-        <p v-if="!directServers.length" class="empty">暂无本机服务器</p>
-        <div v-else class="server-list">
-          <div
-            v-for="[group, items] in groupedDirectServers"
-            :key="group"
-            class="server-group"
-          >
-            <h3>{{ group }}</h3>
+      <TeamWorkspace v-if="status?.configured" v-model="page" :status="status">
+        <section v-if="page === 'backup'" class="panel">
+          <h2><Archive />网关备份</h2>
+          <div class="row fields">
             <label
-              v-for="s in items"
-              :key="s.ID"
-              class="server-item"
-              :class="{ selected: selectedServers.includes(s.ID) }"
-            >
-              <input
-                type="checkbox"
-                :checked="selectedServers.includes(s.ID)"
-                @change="selectedServers = toggle(selectedServers, s.ID)"
-              />
-              <span>
-                <strong>{{ s.Name }}</strong>
-                <small>{{ s.User }}@{{ s.Host }}:{{ s.Port }}</small>
-              </span>
-              <em v-if="enrolledIds.has(s.ID)">已接入</em>
-            </label>
+              >备份口令<input v-model="backupPass" type="password"
+            /></label>
+            <label
+              >确认口令<input
+                v-model="backupPass2"
+                type="password"
+                placeholder="仅导出时需要"
+            /></label>
           </div>
-        </div>
-        <div v-if="directServers.length" class="row actions">
-          <button
-            class="primary"
-            :disabled="busy || !selectedServers.length"
-            @click="
-              run('接入失败', async () => {
-                steps = await api.GatewayEnroll(selectedServers);
+          <div class="row actions">
+            <button :disabled="busy" @click="exportGateway">
+              <Download />导出网关
+            </button>
+            <button :disabled="busy" @click="importGateway">
+              <Upload />导入网关
+            </button>
+          </div>
+        </section>
+
+        <section v-if="admin && page === 'servers'" class="panel">
+          <div class="card-head">
+            <h2><Server />接入服务器</h2>
+            <button
+              v-if="directServers.length"
+              type="button"
+              @click="toggleAll"
+            >
+              {{ allSelected ? "取消全选" : "全选" }}
+            </button>
+          </div>
+          <p v-if="!directServers.length" class="empty">暂无本机服务器</p>
+          <div v-else class="server-list">
+            <div
+              v-for="[group, items] in groupedDirectServers"
+              :key="group"
+              class="server-group"
+            >
+              <h3>{{ group }}</h3>
+              <label
+                v-for="s in items"
+                :key="s.ID"
+                class="server-item"
+                :class="{ selected: selectedServers.includes(s.ID) }"
+              >
+                <input
+                  type="checkbox"
+                  :checked="selectedServers.includes(s.ID)"
+                  @change="selectedServers = toggle(selectedServers, s.ID)"
+                />
+                <span>
+                  <strong>{{ s.Name }}</strong>
+                  <small>{{ s.User }}@{{ s.Host }}:{{ s.Port }}</small>
+                </span>
+                <em v-if="enrolledIds.has(s.ID)">已接入</em>
+              </label>
+            </div>
+          </div>
+          <div v-if="directServers.length" class="row actions">
+            <span class="selection"
+              >已选 {{ selectedServers.length }} /
+              {{ directServers.length }} 台</span
+            >
+            <button
+              class="primary"
+              :disabled="busy || !selectedServers.length"
+              @click="
+                run('接入失败', async () => {
+                  steps = await api.GatewayEnroll(selectedServers);
+                })
+              "
+            >
+              接入所选服务器
+            </button>
+          </div>
+          <div v-if="status.servers?.length" class="enrolled">
+            <h2>已接入服务器</h2>
+            <div v-for="s in status.servers" :key="s.id" class="enrolled-item">
+              <strong>{{ s.name }}</strong>
+              <small>{{ s.user }}@{{ s.host }}:{{ s.port }}</small>
+            </div>
+          </div>
+        </section>
+
+        <section v-if="admin && page === 'members'" class="panel">
+          <div class="card-head">
+            <h2><Users />成员与授权</h2>
+            <button
+              v-if="!creating"
+              class="primary"
+              :disabled="busy"
+              @click="openCreate"
+            >
+              新建成员
+            </button>
+          </div>
+          <form
+            v-if="creating"
+            class="create"
+            @submit.prevent="
+              run('创建失败', async () => {
+                await api.GatewayCreateMember(memberName, initialGrants);
+                creating = false;
+                memberQuery = '';
+                memberName = '';
               })
             "
           >
-            接入所选服务器
-          </button>
-        </div>
-        <div v-if="status.servers?.length" class="enrolled">
-          <div v-for="s in status.servers" :key="s.id" class="enrolled-item">
-            <strong>{{ s.name }}</strong>
-            <small>{{ s.user }}@{{ s.host }}:{{ s.port }}</small>
-          </div>
-        </div>
-      </section>
-
-      <section v-if="admin" class="card">
-        <h2><Users />成员与授权</h2>
-        <form
-          class="create"
-          @submit.prevent="
-            run('创建失败', async () => {
-              const grants = selectedServers.length
-                ? selectedServers
-                : (status.servers || []).map((s) => s.id);
-              await api.GatewayCreateMember(memberName, grants);
-              memberName = '';
-            })
-          "
-        >
-          <input
-            v-model="memberName"
-            aria-label="成员名称"
-            placeholder="成员名称"
-            required
-          />
-          <button class="primary" :disabled="busy || !memberName">
-            创建成员
-          </button>
-        </form>
-        <p class="hint">
-          {{
-            selectedServers.length
-              ? `新成员将获得所选 ${selectedServers.length} 台服务器的访问权限`
-              : `未选择服务器，新成员将获得全部已接入服务器的访问权限（${status.servers?.length || 0} 台）`
-          }}
-        </p>
-        <p v-if="!status.members?.length" class="empty">暂无成员</p>
-        <article v-for="m in status.members" :key="m.id" class="member">
-          <header>
-            <strong>{{ m.name }}</strong>
-            <span class="pill" :class="m.disabled ? 'bad' : 'ok'">{{
-              m.disabled ? "已禁用" : "可用"
-            }}</span>
-          </header>
-          <div v-if="status.servers?.length" class="server-list compact">
             <label
-              v-for="s in status.servers"
-              :key="s.id"
-              class="server-item"
-              :class="{ selected: (grantServers[m.id] || []).includes(s.id) }"
-            >
-              <input
-                type="checkbox"
-                :checked="(grantServers[m.id] || []).includes(s.id)"
-                @change="
-                  grantServers[m.id] = toggle(grantServers[m.id] || [], s.id)
-                "
-              />
-              <span>
-                <strong>{{ s.name }}</strong>
-                <small>{{ s.host }}</small>
-              </span>
-            </label>
+              >成员名称<input
+                v-model.trim="memberName"
+                placeholder="输入成员名称"
+                required
+            /></label>
+            <div>
+              <div class="card-head">
+                初始授权 · 已选 {{ initialGrants.length }} 台
+                <button
+                  v-if="status.servers?.length"
+                  type="button"
+                  @click="
+                    initialGrants =
+                      initialGrants.length === status.servers.length
+                        ? []
+                        : status.servers.map((s) => s.id)
+                  "
+                >
+                  {{
+                    initialGrants.length === status.servers.length
+                      ? "取消全选"
+                      : "全选"
+                  }}
+                </button>
+              </div>
+              <div v-if="status.servers?.length" class="server-list compact">
+                <label
+                  v-for="s in status.servers"
+                  :key="s.id"
+                  class="server-item"
+                  :class="{ selected: initialGrants.includes(s.id) }"
+                >
+                  <input
+                    type="checkbox"
+                    v-model="initialGrants"
+                    :value="s.id"
+                  />
+                  <span
+                    ><strong>{{ s.name }}</strong
+                    ><small>{{ s.host }}</small></span
+                  >
+                </label>
+              </div>
+              <p v-else class="hint">暂无已接入服务器</p>
+            </div>
+            <div class="row actions">
+              <button type="button" :disabled="busy" @click="creating = false">
+                取消
+              </button>
+              <button class="primary" :disabled="busy || !memberName">
+                创建成员
+              </button>
+            </div>
+          </form>
+          <template v-else>
+            <input
+              v-if="status.members?.length"
+              class="member-search"
+              type="search"
+              v-model="memberQuery"
+              aria-label="搜索成员"
+              placeholder="搜索成员名称"
+            />
+            <p v-if="!status.members?.length" class="empty">暂无成员</p>
+            <p v-else-if="!visibleMembers.length" class="empty">
+              没有匹配的成员
+            </p>
+            <details v-for="m in visibleMembers" :key="m.id" class="member">
+              <summary>
+                <ChevronRight aria-hidden="true" />
+                <strong>{{ m.name }}</strong>
+                <small>已授权 {{ m.servers?.length || 0 }} 台</small>
+                <span class="pill" :class="m.disabled ? 'bad' : 'ok'">{{
+                  m.disabled ? "已禁用" : "可用"
+                }}</span>
+              </summary>
+              <div v-if="status.servers?.length" class="server-list compact">
+                <label
+                  v-for="s in status.servers"
+                  :key="s.id"
+                  class="server-item"
+                  :class="{
+                    selected: (grantServers[m.id] || []).includes(s.id),
+                  }"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="(grantServers[m.id] || []).includes(s.id)"
+                    @change="
+                      grantServers[m.id] = toggle(
+                        grantServers[m.id] || [],
+                        s.id,
+                      )
+                    "
+                  />
+                  <span>
+                    <strong>{{ s.name }}</strong>
+                    <small>{{ s.host }}</small>
+                  </span>
+                </label>
+              </div>
+              <p v-else class="empty">请先接入服务器</p>
+              <div class="row">
+                <button
+                  :disabled="busy"
+                  @click="
+                    run('授权失败', () =>
+                      api.GatewayGrant(m.id, grantServers[m.id] || []),
+                    )
+                  "
+                >
+                  保存授权
+                </button>
+                <button
+                  :disabled="busy || m.disabled"
+                  @click="run('导出失败', () => api.GatewayExportAccess(m.id))"
+                >
+                  <Download />导出授权包
+                </button>
+                <button
+                  v-if="!m.disabled"
+                  class="dangerous"
+                  :disabled="busy"
+                  @click="run('禁用失败', () => api.GatewayDisable(m.id))"
+                >
+                  <Ban />禁用并断开
+                </button>
+                <button
+                  v-else
+                  :disabled="busy"
+                  @click="run('启用失败', () => api.GatewayEnable(m.id))"
+                >
+                  重新启用
+                </button>
+                <button
+                  class="dangerous"
+                  :disabled="busy"
+                  @click="askDelete(m)"
+                >
+                  <Trash2 />删除
+                </button>
+              </div>
+            </details>
+          </template>
+        </section>
+
+        <section v-if="admin && page === 'sessions'" class="panel">
+          <h2><Terminal />当前会话</h2>
+          <p v-if="!status.sessions?.length" class="empty">暂无会话</p>
+          <div v-else class="session-list">
+            <div v-for="s in status.sessions" :key="s.id" class="session-item">
+              <strong>{{ memberNameOf(s.memberId) }}</strong>
+              <span>{{ serverName(s.serverId) }}</span>
+              <small>{{ s.started }}</small>
+            </div>
           </div>
-          <p v-else class="empty">请先接入服务器</p>
-          <div class="row">
+        </section>
+
+        <section v-if="member && page === 'servers'" class="panel">
+          <div class="card-head">
+            <h2><Server />已授权服务器</h2>
             <button
               :disabled="busy"
               @click="
-                run('授权失败', () =>
-                  api.GatewayGrant(m.id, grantServers[m.id] || []),
-                )
+                run('同步失败', async () => {
+                  const list = await api.GatewaySyncServers();
+                  emit('restored', list);
+                })
               "
             >
-              保存授权
-            </button>
-            <button
-              :disabled="busy || m.disabled"
-              @click="run('导出失败', () => api.GatewayExportAccess(m.id))"
-            >
-              <Download />导出授权包
-            </button>
-            <button
-              v-if="!m.disabled"
-              class="dangerous"
-              :disabled="busy"
-              @click="run('禁用失败', () => api.GatewayDisable(m.id))"
-            >
-              <Ban />禁用并断开
-            </button>
-            <button
-              v-else
-              :disabled="busy"
-              @click="run('启用失败', () => api.GatewayEnable(m.id))"
-            >
-              重新启用
-            </button>
-            <button class="dangerous" :disabled="busy" @click="askDelete(m)">
-              <Trash2 />删除
+              同步到服务器列表
             </button>
           </div>
-        </article>
-      </section>
-
-      <section v-if="admin" class="card">
-        <h2><Terminal />当前会话</h2>
-        <p v-if="!status.sessions?.length" class="empty">暂无会话</p>
-        <div v-else class="session-list">
-          <div v-for="s in status.sessions" :key="s.id" class="session-item">
-            <strong>{{ memberNameOf(s.memberId) }}</strong>
-            <span>{{ serverName(s.serverId) }}</span>
-            <small>{{ s.started }}</small>
+          <p v-if="!status.servers?.length" class="empty">暂无授权服务器</p>
+          <div v-else class="enrolled">
+            <div v-for="s in status.servers" :key="s.id" class="enrolled-item">
+              <strong>{{ s.name }}</strong>
+              <small>{{ s.host }}</small>
+            </div>
           </div>
-        </div>
-      </section>
-
-      <section v-if="member" class="card">
-        <div class="card-head">
-          <h2><Server />已授权服务器</h2>
-          <button
-            :disabled="busy"
-            @click="
-              run('同步失败', async () => {
-                const list = await api.GatewaySyncServers();
-                emit('restored', list);
-              })
-            "
-          >
-            同步到服务器列表
-          </button>
-        </div>
-        <p v-if="!status.servers?.length" class="empty">暂无授权服务器</p>
-        <div v-else class="enrolled">
-          <div v-for="s in status.servers" :key="s.id" class="enrolled-item">
-            <strong>{{ s.name }}</strong>
-            <small>{{ s.host }}</small>
-          </div>
-        </div>
-      </section>
+        </section>
+      </TeamWorkspace>
     </div>
     <dialog
       ref="removeDialog"
@@ -937,21 +1094,63 @@ form .actions {
   padding-top: 16px;
   margin-top: 2px;
 }
-.team form.create {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 0 4px;
+.panel,
+.setup {
+  padding: 0;
+  min-width: 0;
 }
-.team form.create input {
-  flex: 1;
-  width: auto;
+.setup {
+  margin-top: 22px;
 }
-.team form.create button {
-  flex: none;
+.setup.editing {
+  max-width: 720px;
+  margin-inline: auto;
+  padding: clamp(14px, 3cqw, 22px);
+  border: var(--border);
+  border-radius: 10px;
+  background: var(--surface);
 }
-.team article {
-  flex: none;
+.intro h2 {
+  margin-bottom: 4px;
+}
+.choice-group {
+  min-width: 0;
+  background: var(--surface);
+  border: var(--border);
+  border-radius: 10px;
+  padding: clamp(12px, 2cqw, 20px);
+}
+.choice-group h3 {
+  justify-content: flex-start;
+  font-weight: 600;
+}
+.choice-group h3 svg {
+  color: var(--blue);
+}
+.choice-group button {
+  width: 100%;
+}
+.choice + .choice {
+  margin-top: 10px;
+}
+.create,
+.member-search,
+.choices {
+  margin-top: 16px;
+}
+.selection {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 13px;
+}
+.enrolled h2 {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+.panel .empty {
+  text-align: center;
+  padding: 32px 0;
+  border-top: var(--border);
 }
 .team input[type="checkbox"] {
   width: 16px;
@@ -1263,18 +1462,40 @@ select:focus-visible {
   outline-offset: 2px;
 }
 .member {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-  margin-top: 12px;
+  border-bottom: var(--border);
 }
-.member header {
-  justify-content: space-between;
-  height: auto;
-  padding: 0;
-  background: transparent;
-  border: none;
-  font-size: inherit;
-  font-weight: inherit;
+.member[open] {
+  padding-bottom: 14px;
+}
+.member summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 4px;
+  list-style: none;
+  cursor: pointer;
+}
+.member summary:hover,
+.member[open] summary {
+  color: var(--blue);
+}
+.member summary:focus-visible {
+  outline: 2px solid var(--blue);
+}
+.member[open] summary svg {
+  transform: rotate(90deg);
+}
+.member summary strong {
+  flex: 1;
+  min-width: 0;
+}
+.member summary small,
+.pill {
+  white-space: nowrap;
+}
+.member .row button {
+  padding: 7px 10px;
+  font-size: 13px;
 }
 .error {
   color: var(--danger);
