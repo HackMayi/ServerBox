@@ -54,6 +54,9 @@ const Tunnels = defineAsyncComponent(
 const Backup = defineAsyncComponent(
   () => import("../features/backup/Backup.vue"),
 );
+const Team = defineAsyncComponent(
+  () => import("../features/team/Team.vue"),
+);
 const props = defineProps([
   "mode",
   "host",
@@ -154,6 +157,15 @@ function closeLog(tab, item) {
       />
     </div>
     <div class="empty-ops" v-else-if="mode === 'backup'">
+      配置尚未载入，请检查服务器列表。
+    </div>
+    <div class="surface" v-else-if="mode === 'team' && loaded">
+      <Team
+        :servers="servers"
+        @restored="(s) => emit('restored', s, commands)"
+      />
+    </div>
+    <div class="empty-ops" v-else-if="mode === 'team'">
       配置尚未载入，请检查服务器列表。
     </div>
     <div

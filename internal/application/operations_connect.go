@@ -43,11 +43,27 @@ func (a *Application) findLiveServerSession(s Server) (*session, string) {
 }
 
 func (a *Application) openOperationSession(s Server) (*session, string, bool, error) {
+	return a.openOperationSessionAuth(s, "")
+}
+
+func (a *Application) openOperationSessionAuth(s Server, secret string) (*session, string, bool, error) {
 	if live, id := a.findLiveServerSession(s); live != nil {
 		return live, id, false, nil
 	}
 	if s.Host == "" || strings.ContainsAny(s.Host, " \r\n\t/\\") || s.User == "" || s.Port < 1 || s.Port > 65535 {
 		return nil, "", false, errors.New("请检查地址、端口和用户名")
+	}
+	if gatewayServer(s) {
+		client, parents, err := a.dialGatewaySSH(s)
+		if err != nil {
+			return nil, "", false, err
+		}
+		id := "operation-" + operationID()
+		halt := make(chan struct{})
+		current := &session{target: s, client: client, parents: parents, temporary: true, halt: halt}
+		a.sessions.Store(id, current)
+		go current.heartbeat(halt, 15*time.Second, 10*time.Second)
+		return current, id, true, nil
 	}
 	chain, err := a.jumpChain(s)
 	if err != nil {
@@ -77,7 +93,7 @@ func (a *Application) openOperationSession(s Server) (*session, string, bool, er
 		parents = append(parents, client)
 		upstream = client
 	}
-	client, _, _, err := a.dialSSH(s, "", true, upstream)
+	client, _, _, err := a.dialSSH(s, secret, secret == "", upstream)
 	if err != nil {
 		return nil, "", false, err
 	}

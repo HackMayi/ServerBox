@@ -559,6 +559,11 @@ export function useWorkspace() {
     try {
       servers.value = (await api.Servers()) || [];
       loaded.value = true;
+      const team = await api.GatewayStatus().catch(() => null);
+      if (team?.profile?.role === "member") {
+        servers.value =
+          (await api.GatewaySyncServers().catch(() => null)) || servers.value;
+      }
     } catch (e) {
       error.value = "无法加载服务器配置 · " + e;
     }

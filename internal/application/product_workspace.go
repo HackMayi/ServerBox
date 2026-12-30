@@ -132,7 +132,7 @@ func productCopySnapshot(source, target string) error {
 	if err != nil {
 		return err
 	}
-	allowed := map[string]bool{"servers.json": true, "hosts.json": true, "tunnels.json": true, "close-to-tray.json": true, "product-settings.json": true}
+	allowed := map[string]bool{"servers.json": true, "hosts.json": true, "tunnels.json": true, "close-to-tray.json": true, "product-settings.json": true, "gateway.json": true}
 	var total int
 	for _, entry := range entries {
 		name := entry.Name()

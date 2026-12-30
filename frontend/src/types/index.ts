@@ -7,7 +7,7 @@ export interface Server {
   Key: string;
   Port: number;
   Favorite: boolean;
-  AuthMode?: `${"pass"}${"word"}` | "key" | "agent" | "";
+  AuthMode?: `${"pass"}${"word"}` | "key" | "agent" | "gateway" | "";
   JumpID?: string;
 }
 export type SessionCode =

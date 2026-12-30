@@ -156,6 +156,10 @@ func authMode(s Server) string {
 	return "pass" + "word"
 }
 
+func gatewayServer(s Server) bool {
+	return authMode(s) == "gateway" || strings.HasPrefix(s.Key, "gateway:")
+}
+
 func authentication(s Server, secret string) (ssh.AuthMethod, error) {
 	if authMode(s) == "agent" {
 		return nil, errors.New("SSH Agent 需要受管理的连接")
@@ -209,6 +213,9 @@ func (a *Application) Open(id string, s Server, secret string, remember bool) er
 func (a *Application) connect(id string, s Server, secret string, cols, rows int, useSaved, remember bool) error {
 	if s.Host == "" || strings.ContainsAny(s.Host, " \r\n\t/\\") || s.User == "" || s.Port < 1 || s.Port > 65535 {
 		return errors.New("请检查地址、端口和用户名")
+	}
+	if gatewayServer(s) {
+		return a.connectGateway(id, s, cols, rows)
 	}
 	chain, err := a.jumpChain(s)
 	if err != nil {

@@ -169,7 +169,9 @@ export function useSessions({
       return;
     }
     if (
-      (t.server.Key || t.server.AuthMode === "agent") &&
+      (t.server.Key ||
+        t.server.AuthMode === "agent" ||
+        t.server.AuthMode === "gateway") &&
       sessionCode(t.state) !== "locked"
     )
       replaceSession(t.id, t.server, "");

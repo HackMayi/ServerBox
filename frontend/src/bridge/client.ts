@@ -31,6 +31,13 @@ import type {
   ProductUpdate,
   ProductDownload,
 } from "../types/product.ts";
+import type {
+  GatewayStatus,
+  GatewayDeployRequest,
+  GatewayDeployResult,
+  GatewayProfile,
+  GatewayMember,
+} from "../types/gateway.ts";
 export interface SSHConfigPreview {
   Token: string;
   Source: string;
@@ -217,6 +224,29 @@ export interface AppAPI {
     mode: string,
     commands: string[],
   ): Promise<BackupResult>;
+  GatewayStatus(): Promise<GatewayStatus>;
+  GatewayDeploy(request: GatewayDeployRequest): Promise<GatewayDeployResult>;
+  GatewayConnect(
+    url: string,
+    adminToken: string,
+    fingerprint: string,
+    sshHost: string,
+    sshPort: number,
+  ): Promise<GatewayProfile>;
+  GatewayEnroll(serverIDs: string[]): Promise<string[]>;
+  GatewayCreateMember(
+    name: string,
+    serverIDs: string[],
+  ): Promise<GatewayMember>;
+  GatewayGrant(memberID: string, serverIDs: string[]): Promise<void>;
+  GatewayExportAccess(memberID: string): Promise<boolean>;
+  GatewayImportAccess(): Promise<Server[]>;
+  GatewayExport(passphrase: string): Promise<boolean>;
+  GatewayImport(passphrase: string): Promise<Server[]>;
+  GatewaySyncServers(): Promise<Server[]>;
+  GatewayDisable(memberID: string): Promise<Record<string, unknown>>;
+  GatewayDelete(memberID: string): Promise<Record<string, unknown>>;
+  GatewayEnable(memberID: string): Promise<void>;
 }
 declare global {
   interface Window {

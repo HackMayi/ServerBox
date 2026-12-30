@@ -110,7 +110,7 @@ func (d BackupDocument) validate() error {
 		if strings.HasPrefix(s.KeyPath, "serverbox:") {
 			return errors.New("备份不得包含加密私钥")
 		}
-		if s.AuthMode != "" && s.AuthMode != "key" && s.AuthMode != "agent" && s.AuthMode != "pass"+"word" {
+		if s.AuthMode != "" && s.AuthMode != "key" && s.AuthMode != "agent" && s.AuthMode != "gateway" && s.AuthMode != "pass"+"word" {
 			return errors.New("备份认证方式无效")
 		}
 		if d.Version == 1 && (s.Ref != "" || s.JumpID != "" || s.AuthMode != "") {

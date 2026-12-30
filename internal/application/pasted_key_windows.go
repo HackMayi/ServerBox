@@ -64,6 +64,12 @@ func unlockKey(s Server) ([]byte, error) {
 }
 
 func validateKeySource(s Server) error {
+	if authMode(s) == "gateway" {
+		if s.Key != "" && !strings.HasPrefix(s.Key, "gateway:") {
+			return errors.New("网关主机不能携带本机私钥")
+		}
+		return nil
+	}
 	if authMode(s) != "key" && authMode(s) != "pass"+"word" && authMode(s) != "agent" {
 		return errors.New("未知 SSH 认证方式")
 	}
