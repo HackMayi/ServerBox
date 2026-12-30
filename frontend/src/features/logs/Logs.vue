@@ -188,11 +188,11 @@ async function download() {
         status
       }}</span>
       <button @click="emit('choose')">
-        {{ container ? "切换容器" : "选择容器" }}
+        {{ container ? "添加容器" : "选择容器" }}
       </button>
     </header>
     <div v-if="!container" class="empty">
-      请在 Docker 页面选择要查看日志的容器
+      请在 Docker 页面选择要查看日志的容器，可同时打开多个
     </div>
     <template v-else>
       <div class="tools">

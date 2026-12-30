@@ -44,7 +44,8 @@ const { rows, loading, error, updated, interval, host, connected, refresh } =
   );
 watch(() => props.pid, locate);
 const args = ref("");
-watch(selected, () => (args.value = ""), { flush: "sync" });
+const extra = ref(null);
+const extraError = ref("");
 async function showArgs() {
   const p = detail.value,
     identity = selected.value;
@@ -72,6 +73,46 @@ const key = (p) => `${p.PID}/${p.Start}/${p.Name}`;
 const detail = computed(() =>
   rows.value.find((p) => key(p) === selected.value),
 );
+watch(
+  selected,
+  async (identity) => {
+    args.value = "";
+    extra.value = null;
+    extraError.value = "";
+    const p = detail.value;
+    if (!identity || !p) return;
+    try {
+      const result = await bridgeApi.ProcessDetail(props.id, p.PID, p.Start);
+      if (identity === selected.value) extra.value = result;
+    } catch {
+      if (identity === selected.value)
+        extraError.value = "更多信息读取失败，进程可能已退出或权限不足";
+    }
+  },
+  { flush: "sync" },
+);
+const parent = computed(() =>
+  rows.value.find((p) => p.PID === detail.value?.PPID),
+);
+const states = {
+  R: "运行",
+  S: "睡眠",
+  D: "不可中断",
+  Z: "僵尸",
+  T: "停止",
+  t: "跟踪停止",
+  I: "空闲",
+};
+function stateText(state) {
+  const label = states[state?.[0]];
+  return label ? `${state} · ${label}` : state;
+}
+function kib(n) {
+  return n < 0 ? "不可读" : `${(n / 1024).toFixed(1)} MiB`;
+}
+function count(n) {
+  return n < 0 ? "不可读" : String(n);
+}
 watch([rows, target], ([list, pid]) => {
   if (!pid || !locating) return;
   const p = list.find((p) => p.PID === pid);
@@ -207,7 +248,7 @@ function duration(s) {
         }}
       </p>
     </div>
-    <aside v-if="detail">
+    <aside v-if="detail" class="inspect">
       <div class="tools">
         <strong class="grow" :title="detail.Name"
           >{{ detail.Name }} · {{ detail.PID }}</strong
@@ -227,28 +268,97 @@ function duration(s) {
           </button></template
         ><button aria-label="关闭详情" @click="selected = ''">×</button>
       </div>
-      <p>
-        用户 {{ detail.User }}（UID {{ detail.UID }}） · 父进程
-        {{ detail.PPID }} · 状态 {{ detail.State }} · 内存 {{ detail.Memory }}%
-        · 运行 {{ duration(detail.Seconds) }} · 约于
-        {{ new Date(Date.now() - detail.Seconds * 1000).toLocaleString() }} 启动
-      </p>
+      <dl class="facts">
+        <div>
+          <dt>PID</dt>
+          <dd>{{ detail.PID }}</dd>
+        </div>
+        <div>
+          <dt>父进程</dt>
+          <dd>
+            {{ detail.PPID
+            }}{{ parent ? ` · ${parent.Name}` : "" }}
+          </dd>
+        </div>
+        <div>
+          <dt>用户</dt>
+          <dd>{{ detail.User }}（UID {{ detail.UID }}）</dd>
+        </div>
+        <div>
+          <dt>状态</dt>
+          <dd>{{ stateText(detail.State) }}</dd>
+        </div>
+        <div>
+          <dt>CPU</dt>
+          <dd>{{ detail.CPU }}%</dd>
+        </div>
+        <div>
+          <dt>内存</dt>
+          <dd>
+            {{ (detail.RSS / 1024).toFixed(1) }} MiB · {{ detail.Memory }}%
+          </dd>
+        </div>
+        <div>
+          <dt>运行时长</dt>
+          <dd>{{ duration(detail.Seconds) }}</dd>
+        </div>
+        <div>
+          <dt>启动时间</dt>
+          <dd>
+            {{ new Date(Date.now() - detail.Seconds * 1000).toLocaleString() }}
+          </dd>
+        </div>
+        <div>
+          <dt>线程</dt>
+          <dd>{{ extra ? extra.Threads : extraError ? "—" : "读取中…" }}</dd>
+        </div>
+        <div>
+          <dt>优先级</dt>
+          <dd>
+            {{
+              extra
+                ? `nice ${extra.Nice} · ${extra.Priority}`
+                : extraError
+                  ? "—"
+                  : "读取中…"
+            }}
+          </dd>
+        </div>
+        <div>
+          <dt>虚拟内存</dt>
+          <dd>{{ extra ? kib(extra.VSZ) : extraError ? "—" : "读取中…" }}</dd>
+        </div>
+        <div>
+          <dt>Swap</dt>
+          <dd>{{ extra ? kib(extra.Swap) : extraError ? "—" : "读取中…" }}</dd>
+        </div>
+        <div>
+          <dt>打开文件</dt>
+          <dd>{{ extra ? count(extra.FD) : extraError ? "—" : "读取中…" }}</dd>
+        </div>
+        <div class="wide">
+          <dt>可执行文件</dt>
+          <dd>{{ extra?.Exe || (extraError ? "—" : extra ? "无" : "读取中…") }}</dd>
+        </div>
+        <div class="wide">
+          <dt>工作目录</dt>
+          <dd>{{ extra?.Cwd || (extraError ? "—" : extra ? "无" : "读取中…") }}</dd>
+        </div>
+        <div class="wide">
+          <dt>Cgroup</dt>
+          <dd>
+            {{ extra?.Cgroup || (extraError ? "—" : extra ? "无" : "读取中…") }}
+          </dd>
+        </div>
+      </dl>
+      <p v-if="extraError" class="inspect-error">{{ extraError }}</p>
       <div class="tools">
         <button @click="copyPid">复制 PID</button
         ><button @click="showArgs" title="启动命令可能包含敏感参数，仅临时显示">
           {{ args ? "隐藏" : "查看" }}启动命令
         </button>
       </div>
-      <pre
-        v-if="args"
-        style="
-          white-space: pre-wrap;
-          overflow-wrap: anywhere;
-          max-height: 90px;
-          overflow: auto;
-          user-select: text;
-        "
-        >{{ args }}</pre>
+      <pre v-if="args" class="args">{{ args }}</pre>
     </aside>
     <footer>
       {{ visible.length }} / {{ rows.length }} 个进程 ·

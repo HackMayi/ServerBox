@@ -41,6 +41,7 @@ export interface Session {
   dockerOpened?: boolean;
   logsOpened?: boolean;
   logTarget?: unknown;
+  logTargets?: { container: string; name: string }[];
   metrics?: Record<string, number | string | null> | null;
 }
 export interface ProcessInfo {
@@ -56,6 +57,17 @@ export interface ProcessInfo {
   Name: string;
   Start: string;
   Protected: boolean;
+}
+export interface ProcessDetail {
+  Exe: string;
+  Cwd: string;
+  Cgroup: string;
+  Threads: number;
+  Nice: number;
+  Priority: number;
+  FD: number;
+  VSZ: number;
+  Swap: number;
 }
 export interface ListeningPort {
   Protocol: string;

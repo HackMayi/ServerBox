@@ -142,7 +142,7 @@ function tunnel(p) {
         }}
       </p>
     </div>
-    <aside v-if="detail">
+    <aside v-if="detail" class="inspect">
       <div class="tools">
         <strong class="grow" :title="detail.Address"
           >{{ detail.Protocol }} · {{ detail.Address }}:{{

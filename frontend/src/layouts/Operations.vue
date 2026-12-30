@@ -4,7 +4,7 @@ import {
   isInterrupted,
 } from "../features/terminal/sessionState.ts";
 
-import { defineAsyncComponent, ref, watch } from "vue";
+import { defineAsyncComponent, inject, ref, watch } from "vue";
 import { labels, hostPages } from "./navigation.js";
 import Overview from "../features/overview/Overview.vue";
 const OperationsCenter = defineAsyncComponent(
@@ -43,7 +43,7 @@ function tunnel(port, host) {
   };
   emit("navigate", "tunnels");
 }
-import { ArrowLeft, Server, PlugZap } from "lucide-vue-next";
+import { ArrowLeft, Server, PlugZap, X } from "lucide-vue-next";
 const Docker = defineAsyncComponent(
   () => import("../features/docker/Docker.vue"),
 );
@@ -76,15 +76,38 @@ const emit = defineEmits([
   "edit",
   "select",
 ]);
+const { feedback } = inject("workspace");
+const maxLogs = 8;
 watch(
   () => props.mode,
   (mode) => {
     if (mode !== "processes") pid.value = undefined;
   },
 );
-function logs(container, name) {
-  props.host.logTarget = { container, name };
+function logs(tab, container, name) {
+  if (!tab) return;
+  const list = tab.logTargets || [];
+  const existing = list.find((item) => item.container === container);
+  if (existing) {
+    existing.name = name;
+    tab.logTarget = existing;
+  } else if (list.length >= maxLogs) {
+    feedback.value.show("无法再打开日志", "最多同时打开 8 路日志");
+    return;
+  } else {
+    const item = { container, name };
+    tab.logTargets = [...list, item];
+    tab.logTarget = item;
+  }
   emit("navigate", "logs");
+}
+function closeLog(tab, item) {
+  const list = (tab.logTargets || []).filter(
+    (entry) => entry.container !== item.container,
+  );
+  tab.logTargets = list;
+  if (tab.logTarget?.container === item.container)
+    tab.logTarget = list[list.length - 1];
 }
 </script>
 <template>
@@ -170,19 +193,45 @@ function logs(container, name) {
             :id="t.id"
             :server="t.server"
             :active="mode === 'docker' && host === t"
-            @logs="logs"
+            @logs="(container, name) => logs(t, container, name)"
             @shell="(id, name) => emit('shell', id, name)"
           />
         </div>
         <div
           v-if="t.logsOpened"
           v-show="mode === 'logs' && host === t"
-          class="surface"
+          class="surface logs-surface"
         >
+          <div v-if="(t.logTargets || []).length" class="log-tabs">
+            <button
+              v-for="item in t.logTargets"
+              :key="item.container"
+              :class="{ on: t.logTarget?.container === item.container }"
+              :title="item.container"
+              @click="t.logTarget = item"
+            >
+              <span>{{ item.name || item.container }}</span>
+              <i title="关闭日志" @click.stop="closeLog(t, item)"><X /></i>
+            </button>
+            <button class="add-log" @click="emit('navigate', 'docker')">
+              添加容器
+            </button>
+          </div>
           <Logs
+            v-if="!(t.logTargets || []).length"
             :id="t.id"
-            :container="t.logTarget?.container || ''"
-            :name="t.logTarget?.name || ''"
+            container=""
+            name=""
+            :active="mode === 'logs' && host === t"
+            @choose="emit('navigate', 'docker')"
+          />
+          <Logs
+            v-for="item in t.logTargets || []"
+            v-show="t.logTarget?.container === item.container"
+            :key="item.container"
+            :id="t.id"
+            :container="item.container"
+            :name="item.name"
             :active="mode === 'logs' && host === t"
             @choose="emit('navigate', 'docker')"
           />
@@ -239,6 +288,62 @@ function logs(container, name) {
   min-height: 0;
   overflow: auto;
   min-width: 0;
+}
+.logs-surface {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.log-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 0;
+  overflow: auto;
+  flex: none;
+}
+.log-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px 8px 0 0;
+  background: var(--panel);
+  color: var(--muted);
+}
+.log-tabs button.on {
+  color: var(--text);
+  border-bottom-color: transparent;
+  background: var(--canvas);
+}
+.log-tabs span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-tabs i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
+.log-tabs i:hover {
+  background: var(--line);
+  color: var(--text);
+}
+.log-tabs svg {
+  width: 12px;
+  height: 12px;
+}
+.log-tabs .add-log {
+  color: var(--blue);
+}
+.logs-surface :deep(.logs) {
+  flex: 1;
+  min-height: 0;
 }
 .empty-ops {
   margin: auto;

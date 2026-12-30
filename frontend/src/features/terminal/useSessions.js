@@ -147,6 +147,7 @@ export function useSessions({
       dockerOpened: previous.dockerOpened,
       logsOpened: previous.logsOpened,
       logTarget: previous.logTarget,
+      logTargets: previous.logTargets,
     };
     slots.value = slots.value.map((x) => (x === old ? id : x));
     for (const child of tabs.value.filter((t) => t.parent === old))

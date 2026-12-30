@@ -75,6 +75,24 @@ tcp LISTEN 0 128 [2001:db8::5]:22 [::]:*
 		}
 	}
 }
+func TestProcessDetailParse(t *testing.T) {
+	d, err := parseProcessDetail([]byte("exe=/usr/sbin/nginx\ncwd=/\ncgroup=/system.slice/nginx.service\nthreads=2\nnice=0\npriority=20\nfd=12\nvsz=12345\nswap=0\n"))
+	if err != nil || d.Exe != "/usr/sbin/nginx" || d.Cwd != "/" || d.Threads != 2 || d.FD != 12 || d.VSZ != 12345 {
+		t.Fatal(d, err)
+	}
+	for _, raw := range []string{"", "exe=/bin/sh\n", "exe=/bin/sh\ncwd=/\ncgroup=/\nthreads=1\nnice=0\npriority=20\nfd=1\nvsz=1\nswap=0\nextra=1\n", "exe=/bin/sh\ncwd=/\ncgroup=/\nthreads=-1\nnice=0\npriority=20\nfd=1\nvsz=1\nswap=0\n"} {
+		if _, err := parseProcessDetail([]byte(raw)); err == nil {
+			t.Fatal(raw)
+		}
+	}
+	if _, err := new(Application).ProcessDetail("missing", 12, "34"); err == nil {
+		t.Fatal("missing session")
+	}
+	if _, err := new(Application).ProcessDetail("missing", 0, "34"); err == nil {
+		t.Fatal("invalid pid")
+	}
+}
+
 func TestProcessesLimits(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)

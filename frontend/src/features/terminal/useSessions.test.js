@@ -145,6 +145,7 @@ test("重连替换旧 UUID、保留 server 引用和页面字段，更新子容�
     dockerOpened: true,
     logsOpened: true,
     logTarget: "target",
+    logTargets: ["target"],
   });
   s.tabs.value.push({
     id: "child",
@@ -171,9 +172,14 @@ test("重连替换旧 UUID、保留 server 引用和页面字段，更新子容�
   assert.deepEqual(s.navigate.mock.calls[0].arguments, ["docker"]);
   assert.deepEqual(
     Object.fromEntries(
-      ["files", "tunnelsOpened", "dockerOpened", "logsOpened", "logTarget"].map(
-        (key) => [key, replacement[key]],
-      ),
+      [
+        "files",
+        "tunnelsOpened",
+        "dockerOpened",
+        "logsOpened",
+        "logTarget",
+        "logTargets",
+      ].map((key) => [key, replacement[key]]),
     ),
     {
       files: true,
@@ -181,6 +187,7 @@ test("重连替换旧 UUID、保留 server 引用和页面字段，更新子容�
       dockerOpened: true,
       logsOpened: true,
       logTarget: "target",
+      logTargets: ["target"],
     },
   );
   assert.equal(replacement.secret, "new");

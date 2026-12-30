@@ -1,6 +1,7 @@
 import type {
   Server,
   ProcessInfo,
+  ProcessDetail,
   ListeningPort,
   ServiceInfo,
   DockerContainer,
@@ -118,6 +119,11 @@ export interface AppAPI {
   AlertCheck(id: string, kind: string): Promise<string[]>;
   ListProcesses(id: string): Promise<ProcessInfo[]>;
   ProcessArgs(id: string, pid: number, stamp: string): Promise<string>;
+  ProcessDetail(
+    id: string,
+    pid: number,
+    stamp: string,
+  ): Promise<ProcessDetail>;
   SignalProcess(
     id: string,
     process: ProcessInfo,

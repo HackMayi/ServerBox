@@ -22,6 +22,12 @@ type ProcessInfo struct {
 	Protected                    bool
 }
 
+type ProcessDetail struct {
+	Exe, Cwd, Cgroup        string
+	Threads, Nice, Priority int
+	FD, VSZ, Swap           int
+}
+
 type ListeningPort struct {
 	Protocol, Address, Host, State string
 	Port, Recv, Send               int
@@ -250,6 +256,119 @@ func (a *Application) ListProcesses(id string) ([]ProcessInfo, error) {
 		return nil, err
 	}
 	return parseProcesses(data)
+}
+
+func parseProcessDetail(data []byte) (ProcessDetail, error) {
+	d := ProcessDetail{FD: -1, VSZ: -1, Swap: -1}
+	seen := map[string]bool{}
+	for line := range bytes.Lines(data) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		key, value, ok := strings.Cut(string(line), "=")
+		if !ok || seen[key] {
+			return ProcessDetail{}, processFormat
+		}
+		seen[key] = true
+		switch key {
+		case "exe", "cwd", "cgroup":
+			if len(value) > 4096 || strings.ContainsRune(value, 0) {
+				return ProcessDetail{}, processFormat
+			}
+			switch key {
+			case "exe":
+				d.Exe = value
+			case "cwd":
+				d.Cwd = value
+			default:
+				d.Cgroup = value
+			}
+		case "threads", "nice", "priority", "fd", "vsz", "swap":
+			n, err := strconv.Atoi(strings.TrimSpace(value))
+			if err != nil {
+				return ProcessDetail{}, processFormat
+			}
+			switch key {
+			case "threads":
+				if n < 0 || n > 1_000_000 {
+					return ProcessDetail{}, processFormat
+				}
+				d.Threads = n
+			case "nice":
+				if n < -100 || n > 100 {
+					return ProcessDetail{}, processFormat
+				}
+				d.Nice = n
+			case "priority":
+				if n < -100 || n > 200 {
+					return ProcessDetail{}, processFormat
+				}
+				d.Priority = n
+			case "fd":
+				if n < -1 || n > 1_000_000 {
+					return ProcessDetail{}, processFormat
+				}
+				d.FD = n
+			case "vsz":
+				if n < -1 {
+					return ProcessDetail{}, processFormat
+				}
+				d.VSZ = n
+			default:
+				if n < -1 {
+					return ProcessDetail{}, processFormat
+				}
+				d.Swap = n
+			}
+		default:
+			return ProcessDetail{}, processFormat
+		}
+	}
+	for _, key := range []string{"exe", "cwd", "cgroup", "threads", "nice", "priority", "fd", "vsz", "swap"} {
+		if !seen[key] {
+			return ProcessDetail{}, processFormat
+		}
+	}
+	return d, nil
+}
+
+func (a *Application) ProcessDetail(id string, pid int, stamp string) (ProcessDetail, error) {
+	start, err := processNumber(stamp, 1<<53-1)
+	if err != nil || start < 1 || pid < 1 || pid > maxProcessID {
+		return ProcessDetail{}, processFormat
+	}
+	cmd := fmt.Sprintf(`set -f
+cd /proc/%d || exit 1
+IFS= read -r stat < stat || exit 1
+set -- ${stat##*) }
+[ "${20}" = "%d" ] || exit 1
+exe=; cwd=; cgroup=; threads=${18:-0}; nice=${17:-0}; priority=${16:-0}; fd=-1; vsz=-1; swap=-1
+exe=$(readlink exe 2>/dev/null || true)
+cwd=$(readlink cwd 2>/dev/null || true)
+if [ -r cgroup ]; then
+  while IFS= read -r line; do
+    cgroup=${line#*:}
+    cgroup=${cgroup#*:}
+  done < cgroup
+fi
+if [ -r fd ] && [ -x fd ]; then fd=$(ls -1A fd 2>/dev/null | wc -l) || fd=-1; fi
+if [ -r status ]; then
+  while read -r key val _; do
+    case "$key" in
+      VmSize:) vsz=$val ;;
+      VmSwap:) swap=$val ;;
+    esac
+  done < status
+  [ -n "$vsz" ] || vsz=-1
+  [ -n "$swap" ] || swap=-1
+fi
+printf 'exe=%%s\ncwd=%%s\ncgroup=%%s\nthreads=%%s\nnice=%%s\npriority=%%s\nfd=%%s\nvsz=%%s\nswap=%%s\n' "$exe" "$cwd" "$cgroup" "$threads" "$nice" "$priority" "$fd" "$vsz" "$swap"`, pid, start)
+	data, err := a.processRun(id, cmd)
+	if err != nil {
+		return ProcessDetail{}, err
+	}
+	return parseProcessDetail(data)
 }
 
 func (a *Application) ProcessArgs(id string, pid int, stamp string) (string, error) {
