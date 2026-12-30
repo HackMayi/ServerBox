@@ -1,12 +1,12 @@
 <script setup>
-import { navigation } from "./navigation.js";
-defineProps(["mode", "files", "count", "unread"]);
+import { railNavigation } from "./navigation.js";
+defineProps(["mode", "files", "count"]);
 defineEmits(["navigate"]);
 </script>
 <template>
   <div class="rail" role="navigation" aria-label="工作区">
     <button
-      v-for="[id, icon, label, full] in navigation"
+      v-for="[id, icon, label, full] in railNavigation"
       :key="id"
       :aria-pressed="id === (mode === 'terminal' && files ? 'files' : mode)"
       :title="full"
@@ -14,10 +14,7 @@ defineEmits(["navigate"]);
       @click="$emit('navigate', id)"
     >
       <component :is="icon" /><span>{{ label }}</span
-      ><b v-if="id === 'tunnels' && count">{{ count }}</b
-      ><b v-if="id === 'alerts' && unread" class="badge">{{
-        Math.min(unread, 99)
-      }}</b>
+      ><b v-if="id === 'tunnels' && count">{{ count }}</b>
     </button>
   </div>
 </template>
@@ -57,9 +54,6 @@ defineEmits(["navigate"]);
 .rail button:hover {
   color: var(--text);
 }
-.rail button:last-child {
-  margin-top: auto;
-}
 .rail b {
   position: absolute;
   right: 2px;
@@ -68,9 +62,6 @@ defineEmits(["navigate"]);
   color: var(--on-accent);
   border-radius: 9px;
   padding: 0 4px;
-}
-.rail .badge {
-  background: var(--danger);
 }
 @media (max-height: 740px) {
   .rail button {

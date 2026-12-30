@@ -17,7 +17,7 @@ import {
   Blocks,
   Bell,
 } from "lucide-vue-next";
-export const navigation = [
+export const railNavigation = [
   ["overview", LayoutDashboard, "首页", "服务器总览"],
   ["terminal", SquareTerminal, "终端", "SSH 终端"],
   ["files", FolderOpen, "文件", "SFTP 文件管理"],
@@ -28,6 +28,8 @@ export const navigation = [
   ["docker", Container, "Docker", "Docker 管理"],
   ["logs", ScrollText, "日志", "实时日志"],
   ["tunnels", Cable, "隧道", "SSH 隧道"],
+];
+export const titleNavigation = [
   ["alerts", Bell, "告警", "告警中心"],
   ["automation", ListChecks, "运维", "批量任务与长期监控"],
   ["backup", ArchiveRestore, "备份", "备份与恢复"],
@@ -36,6 +38,8 @@ export const navigation = [
   ["keys", KeyRound, "密钥", "密钥管理"],
   ["settings", Settings2, "设置", "设置与外观"],
 ];
+export const navigation = [...railNavigation, ...titleNavigation];
+export const dialogPages = new Set(["commands", "keys", "settings"]);
 export const labels = Object.fromEntries(
   navigation.map(([id, , , name]) => [id, name]),
 );

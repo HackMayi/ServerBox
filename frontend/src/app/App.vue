@@ -30,6 +30,7 @@ const {
   Monitor,
   palette,
   mode,
+  page,
   host,
   tunnelCount,
   showRight,
@@ -74,7 +75,13 @@ const {
 } = workspace;
 </script>
 <template>
-  <Titlebar :close-to-tray="closeToTray" />
+  <Titlebar
+    :close-to-tray="closeToTray"
+    :mode="mode"
+    :page="page"
+    :unread="unread"
+    @navigate="navigate"
+  />
   <Palette
     ref="palette"
     :servers="servers"
@@ -93,7 +100,6 @@ const {
       :mode="mode"
       :files="current?.files"
       :count="tunnelCount"
-      :unread="unread"
       @navigate="navigate"
     />
     <ServerSidebar />
