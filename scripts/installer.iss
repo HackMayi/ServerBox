@@ -53,6 +53,9 @@ function WaitForSingleObject(ProcessHandle: THandle; Timeout: Cardinal): Cardina
 function CloseHandle(Handle: THandle): Boolean;
   external 'CloseHandle@kernel32.dll stdcall';
 
+var
+  RelocatedExe: String;
+
 function IsAppUpdate(): Boolean;
 begin
   Result := StrToIntDef(ExpandConstant('{param:SERVERBOXPID|0}'), 0) > 0;
@@ -72,5 +75,40 @@ begin
         MsgBox('ServerBox 尚未退出，更新已取消。', mbError, MB_OK);
     end;
   end else if not WizardSilent then
-    MsgBox('安装前请退出所有 ServerBox 工作区，并断开 SSH 连接。卸载会保留用户配置和加密凭据。', mbInformation, MB_OK);
+    MsgBox('安装前请退出所有 ServerBox 工作区，并断开 SSH 连接。Cursor 等客户端启动的 MCP 进程可以保持运行。卸载会保留用户配置和加密凭据。', mbInformation, MB_OK);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Exe, Old: String;
+begin
+  Result := '';
+  RelocatedExe := '';
+  Exe := ExpandConstant('{app}\ServerBox.exe');
+  Old := Exe + '.old';
+  if FileExists(Old) then
+    DeleteFile(Old);
+  if not FileExists(Exe) then
+    Exit;
+  if FileExists(Old) then
+    Old := Exe + '.' + GetDateTimeString('yyyymmddhhnnss', #0, #0) + '.old';
+  if RenameFile(Exe, Old) then
+    RelocatedExe := Old
+  else
+    Result := '无法替换正在使用的 ServerBox.exe。请退出 ServerBox 后重试。';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and (RelocatedExe <> '') and FileExists(RelocatedExe) then
+    DeleteFile(RelocatedExe);
+end;
+
+procedure DeinitializeSetup();
+var
+  Exe: String;
+begin
+  Exe := ExpandConstant('{app}\ServerBox.exe');
+  if (RelocatedExe <> '') and FileExists(RelocatedExe) and not FileExists(Exe) then
+    RenameFile(RelocatedExe, Exe);
 end;

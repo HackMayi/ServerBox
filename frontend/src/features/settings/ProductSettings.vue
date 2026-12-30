@@ -174,7 +174,7 @@ function confirmSSHAction() {
     }
     await api.OpenUpdateDownload();
     return downloaded.value?.installer
-      ? "已请求打开下载目录。请退出所有 ServerBox 工作区，手动运行安装器，完成后重新启动。"
+      ? "已请求打开下载目录。请退出所有 ServerBox 工作区后手动运行安装器，完成后重新启动。Cursor 中的 MCP 进程可以保持运行。"
       : "已请求打开下载目录。请将 ZIP 解压到新目录后运行。";
   });
 }
@@ -182,7 +182,7 @@ function openDirectory() {
   run("打开下载目录", async () => {
     await api.OpenUpdateDownload();
     return downloaded.value?.installer
-      ? "已请求打开下载目录。请退出所有 ServerBox 工作区，手动运行安装器，完成后重新启动。"
+      ? "已请求打开下载目录。请退出所有 ServerBox 工作区后手动运行安装器，完成后重新启动。Cursor 中的 MCP 进程可以保持运行。"
       : "已请求打开下载目录。请将 ZIP 解压到新目录后运行。";
   });
 }
@@ -295,7 +295,7 @@ function newWorkspace() {
       <template v-if="!downloaded.manualInstall">
         <small
           >请保存工作、断开 SSH
-          并退出其他工作区。确认后将退出程序，自动安装并重新打开主工作区。便携版将转为安装版。</small
+          并退出其他工作区。确认后将退出程序，自动安装并重新打开主工作区。Cursor 中的 MCP 进程可以保持运行。便携版将转为安装版。</small
         >
         <button
           type="button"

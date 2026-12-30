@@ -37,6 +37,9 @@ test("installer is per-user and preserves profile data", () => {
   assert.match(source, /\{userprograms\}/);
   assert.doesNotMatch(source, /\[UninstallDelete\]|\[InstallDelete\]/);
   assert.match(source, /CloseApplications=no/);
+  assert.match(source, /PrepareToInstall/);
+  assert.match(source, /RenameFile\(Exe, Old\)/);
+  assert.match(source, /DeinitializeSetup/);
 });
 test("release workflow requests installer and uploads exact current-version artifacts", () => {
   const source = readFileSync(
