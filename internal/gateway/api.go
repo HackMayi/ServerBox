@@ -88,6 +88,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"ok": true, "id": state.ID, "name": state.Name, "fingerprint": s.tlsFP,
 		"sshFingerprint": ssh.FingerprintSHA256(s.hostKey.PublicKey()),
+		"channel":        s.cfg.Channel,
 	})
 }
 

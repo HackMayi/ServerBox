@@ -21,6 +21,7 @@ type Config struct {
 	Name       string
 	Host       string
 	AdminToken string
+	Channel    string
 }
 
 type Server struct {

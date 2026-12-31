@@ -20,15 +20,28 @@ func (a *Application) GatewayStatus() (GatewayStatus, error) {
 	if err != nil {
 		return GatewayStatus{}, err
 	}
-	out := GatewayStatus{Profile: publicProfile(p), Members: []gatewayMember{}, Servers: []gatewayTarget{}, Sessions: []gatewaySession{}}
+	out := GatewayStatus{Profile: publicProfile(p), Members: []gatewayMember{}, Servers: []gatewayTarget{}, Sessions: []gatewaySession{}, AppChannel: gatewayEditionForApp().Channel}
 	if p.URL == "" {
 		return out, nil
 	}
 	out.Configured = true
-	var health map[string]any
+	var health struct {
+		OK             bool   `json:"ok"`
+		Name           string `json:"name"`
+		Fingerprint    string `json:"fingerprint"`
+		SSHFingerprint string `json:"sshFingerprint"`
+		Channel        string `json:"channel"`
+	}
 	if err := gatewayDo(p, "", "GET", "/v1/health", nil, &health); err != nil {
 		out.Error = err.Error()
 		return out, nil
+	}
+	if err := gatewayChannelMismatch(health.Channel); err != nil {
+		out.Error = err.Error()
+		return out, nil
+	}
+	if health.Channel != "" {
+		out.Profile.Channel = reportedGatewayChannel(health.Channel)
 	}
 	out.Online = true
 	if p.Role == "admin" {
@@ -70,14 +83,19 @@ func (a *Application) GatewayConnect(rawURL, adminToken, fingerprint, sshHost st
 		Name           string `json:"name"`
 		Fingerprint    string `json:"fingerprint"`
 		SSHFingerprint string `json:"sshFingerprint"`
+		Channel        string `json:"channel"`
 	}
 	if err := gatewayDo(p, "", "GET", "/v1/health", nil, &health); err != nil {
+		return GatewayProfile{}, err
+	}
+	if err := gatewayChannelMismatch(health.Channel); err != nil {
 		return GatewayProfile{}, err
 	}
 	if fingerprint != "" && !strings.EqualFold(fingerprint, health.Fingerprint) {
 		return GatewayProfile{}, errors.New("网关证书指纹不匹配")
 	}
 	p.Name, p.TLSFingerprint, p.SSHFingerprint = health.Name, health.Fingerprint, health.SSHFingerprint
+	p.Channel = reportedGatewayChannel(health.Channel)
 	if err := gatewayDo(p, adminToken, "GET", "/v1/admin/status", nil, &map[string]any{}); err != nil {
 		return GatewayProfile{}, err
 	}
@@ -181,7 +199,7 @@ func (a *Application) GatewayExportAccess(memberID string) (bool, error) {
 			name = m.Name
 		}
 	}
-	pack, err := encodeAccess(AccessPackage{Name: p.Name, URL: p.URL, SSHHost: p.SSHHost, SSHPort: p.SSHPort, TLSFingerprint: p.TLSFingerprint, SSHFingerprint: p.SSHFingerprint, Invite: invite.Token, MemberName: name})
+	pack, err := encodeAccess(AccessPackage{Name: p.Name, URL: p.URL, SSHHost: p.SSHHost, SSHPort: p.SSHPort, TLSFingerprint: p.TLSFingerprint, SSHFingerprint: p.SSHFingerprint, Invite: invite.Token, MemberName: name, Channel: p.Channel})
 	if err != nil {
 		return false, err
 	}
@@ -212,7 +230,19 @@ func (a *Application) GatewayImportAccess() ([]Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := GatewayProfile{Role: "member", Name: pack.Name, URL: pack.URL, SSHHost: pack.SSHHost, SSHPort: pack.SSHPort, TLSFingerprint: pack.TLSFingerprint, SSHFingerprint: pack.SSHFingerprint, MemberName: pack.MemberName}
+	p := GatewayProfile{Role: "member", Name: pack.Name, URL: pack.URL, SSHHost: pack.SSHHost, SSHPort: pack.SSHPort, TLSFingerprint: pack.TLSFingerprint, SSHFingerprint: pack.SSHFingerprint, MemberName: pack.MemberName, Channel: pack.Channel}
+	var health struct {
+		Channel string `json:"channel"`
+	}
+	if err := gatewayDo(p, "", "GET", "/v1/health", nil, &health); err != nil {
+		return nil, err
+	}
+	if err := gatewayChannelMismatch(health.Channel); err != nil {
+		return nil, err
+	}
+	if health.Channel != "" {
+		p.Channel = reportedGatewayChannel(health.Channel)
+	}
 	var activated struct {
 		Token   string          `json:"token"`
 		Member  gatewayMember   `json:"member"`

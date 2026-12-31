@@ -65,8 +65,13 @@ const props = defineProps({
 const emit = defineEmits(["restored"]);
 const api = bridgeApi;
 const { feedback } = inject("workspace");
+function notify(title, detail = "", ok = false) {
+  feedback.value?.show(title, detail, ok);
+}
 const busy = ref(false);
 const status = ref(null);
+const development = ref(false);
+const gatewayChannel = computed(() => status.value?.profile?.channel || "");
 const page = ref("servers");
 const loading = ref(true);
 const memberQuery = ref("");
@@ -116,6 +121,7 @@ function openCreate() {
 }
 const removal = ref(null);
 const removeDialog = ref(null);
+const gatewayDialog = ref(null);
 const selectedServers = ref([]);
 const grantServers = ref({});
 const steps = ref([]);
@@ -137,6 +143,55 @@ const directServers = computed(() =>
       s.AuthMode !== "gateway" && !String(s.Key || "").startsWith("gateway:"),
   ),
 );
+const deployHostName = computed(() => {
+  const profile = status.value?.profile || {};
+  if (profile.sshHost) return String(profile.sshHost);
+  try {
+    return new URL(profile.url).hostname;
+  } catch {
+    return "";
+  }
+});
+const deployServerAvailable = computed(() => {
+  const profile = status.value?.profile || {};
+  if (
+    profile.deployServerId &&
+    profile.deployServerId !== "deploy-manual" &&
+    directServers.value.some((s) => s.ID === profile.deployServerId)
+  )
+    return true;
+  const host = deployHostName.value.toLowerCase();
+  return (
+    Boolean(host) &&
+    directServers.value.filter(
+      (s) => String(s.Host || "").toLowerCase() === host,
+    ).length === 1
+  );
+});
+const needsDeployAuth = computed(
+  () => admin.value && !deployServerAvailable.value,
+);
+const removeAuth = ref({
+  host: "",
+  port: 22,
+  user: "root",
+  authMode: "password",
+  key: "",
+  secret: "",
+});
+const canRemoveAuth = computed(() => {
+  if (!needsDeployAuth.value) return true;
+  if (
+    !removeAuth.value.host ||
+    !removeAuth.value.user ||
+    !removeAuth.value.port
+  )
+    return false;
+  if (removeAuth.value.authMode === "key") return Boolean(removeAuth.value.key);
+  if (removeAuth.value.authMode === "password")
+    return Boolean(removeAuth.value.secret);
+  return true;
+});
 const enrolledIds = computed(
   () => new Set((status.value?.servers || []).map((s) => s.id)),
 );
@@ -207,13 +262,29 @@ async function reload() {
   try {
     await refresh();
   } catch (e) {
-    feedback.show("团队状态读取失败", String(e));
+    notify("团队状态读取失败", String(e));
   } finally {
     loading.value = false;
   }
 }
+async function applyDeployDefaults() {
+  try {
+    const product = await api.ProductSettings();
+    development.value = Boolean(product?.development);
+  } catch {
+    development.value = false;
+  }
+  if (development.value) {
+    deploy.value.name = "ServerBox Gateway Dev";
+    deploy.value.sshPort = 2223;
+    deploy.value.httpsPort = 8444;
+    deploy.value.dir = "/opt/serverbox-gateway-dev";
+    connect.value.sshPort = 2223;
+  }
+}
 onMounted(() => {
   listenDeploy();
+  applyDeployDefaults();
   reload();
 });
 onUnmounted(() => stopDeploy?.());
@@ -225,7 +296,7 @@ async function run(title, work) {
     await work();
     await refresh();
   } catch (e) {
-    feedback.show(title, String(e));
+    notify(title, String(e));
   } finally {
     busy.value = false;
   }
@@ -245,6 +316,55 @@ async function confirmDelete() {
   if (!target) return;
   cancelDelete();
   await run("删除失败", () => api.GatewayDelete(target.id));
+}
+async function askRemoveGateway() {
+  if (busy.value) return;
+  removeAuth.value = {
+    host: deployHostName.value,
+    port: 22,
+    user: "root",
+    authMode: "password",
+    key: "",
+    secret: "",
+  };
+  await nextTick();
+  gatewayDialog.value?.showModal();
+}
+function cancelRemoveGateway() {
+  gatewayDialog.value?.close();
+}
+async function pickRemoveKey() {
+  const path = await api.PickKey();
+  if (path) removeAuth.value.key = path;
+}
+async function confirmRemoveGateway() {
+  if (needsDeployAuth.value && !canRemoveAuth.value) {
+    notify(
+      "删除网关失败",
+      "请填写部署主机的 SSH 登录信息，才能删除服务器上的网关。",
+    );
+    return;
+  }
+  cancelRemoveGateway();
+  await run("删除网关失败", async () => {
+    const list = needsDeployAuth.value
+      ? await api.GatewayRemoveDeploy({
+          host: removeAuth.value.host,
+          port: removeAuth.value.port,
+          user: removeAuth.value.user,
+          authMode:
+            removeAuth.value.authMode === "password"
+              ? "pass" + "word"
+              : removeAuth.value.authMode,
+          key: removeAuth.value.authMode === "key" ? removeAuth.value.key : "",
+          secret: removeAuth.value.secret,
+        })
+      : await api.GatewayRemove(!member.value);
+    emit("restored", list);
+    wizardStep.value = 1;
+    setupMode.value = "";
+    notify(member.value ? "已退出团队" : "已删除网关", "", true);
+  });
 }
 function toggle(list, id) {
   return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
@@ -277,7 +397,7 @@ function fillAccessDefaults() {
   if (!host) return;
   if (!deploy.value.sshHost) deploy.value.sshHost = host;
   if (!deploy.value.url) {
-    deploy.value.url = `https://${host}:${deploy.value.httpsPort || 8443}`;
+    deploy.value.url = `https://${host}:${deploy.value.httpsPort || (development.value ? 8444 : 8443)}`;
   }
 }
 function goHostNext() {
@@ -319,7 +439,7 @@ async function startDeploy() {
       current: "部署失败",
       failed: true,
     };
-    feedback.show("部署失败", String(e));
+    notify("部署失败", String(e));
   } finally {
     busy.value = false;
     deploying.value = false;
@@ -327,14 +447,14 @@ async function startDeploy() {
 }
 async function exportGateway() {
   if (backupPass.value !== backupPass2.value) {
-    feedback.show("请核对口令", "两次输入的备份口令不一致。");
+    notify("请核对口令", "两次输入的备份口令不一致。");
     return;
   }
   const secret = backupPass.value;
   backupPass.value = backupPass2.value = "";
   await run("导出失败", async () => {
     if (await api.GatewayExport(secret)) {
-      feedback.show("已导出网关备份", "", true);
+      notify("已导出网关备份", "", true);
     }
   });
 }
@@ -390,7 +510,11 @@ function deployPayload() {
         <div v-if="wizardStep === 1" class="intro">
           <h2>接入团队</h2>
           <p class="hint">
-            已有授权包可直接加入团队。管理服务器和成员，请使用管理员入口。
+            {{
+              development
+                ? "当前是开发版，将使用独立的开发网关目录和端口，不会覆盖正式版网关。"
+                : "已有授权包可直接加入团队。管理服务器和成员，请使用管理员入口。"
+            }}
           </p>
         </div>
         <ol v-else class="wizard" aria-label="网关设置步骤">
@@ -704,10 +828,27 @@ function deployPayload() {
             <span class="pill">{{
               status.profile.role === "admin" ? "管理员" : "成员"
             }}</span>
+            <span v-if="gatewayChannel === 'dev'" class="pill">开发网关</span>
+            <span v-else-if="gatewayChannel === 'release'" class="pill"
+              >正式网关</span
+            >
           </div>
         </div>
         <p class="url">{{ status.profile.url }}</p>
         <p v-if="status.error" class="error">{{ status.error }}</p>
+        <div class="row actions">
+          <button class="dangerous" :disabled="busy" @click="askRemoveGateway">
+            <Trash2 />{{
+              busy
+                ? member
+                  ? "正在退出…"
+                  : "正在删除…"
+                : member
+                  ? "退出团队"
+                  : "删除网关"
+            }}
+          </button>
+        </div>
       </section>
 
       <TeamWorkspace v-if="status?.configured" v-model="page" :status="status">
@@ -1022,6 +1163,99 @@ function deployPayload() {
           </button>
         </div>
       </template>
+    </dialog>
+    <dialog
+      ref="gatewayDialog"
+      aria-labelledby="team-gateway-remove-title"
+      aria-describedby="team-gateway-remove-detail"
+      @cancel.prevent="cancelRemoveGateway"
+    >
+      <strong id="team-gateway-remove-title">{{
+        member ? "确认退出团队？" : "确认删除网关？"
+      }}</strong>
+      <p id="team-gateway-remove-detail">
+        {{
+          member
+            ? "将清除本机授权，并移除已同步的团队服务器。"
+            : "将停止并删除服务器上的网关容器和部署目录，同时清除本机配置。"
+        }}
+      </p>
+      <div v-if="needsDeployAuth" class="remove-auth">
+        <p>本机没有保存部署主机，需要 SSH 登录后才能删除服务器上的网关。</p>
+        <div class="row fields">
+          <label
+            >地址或域名<input v-model.trim="removeAuth.host" required
+          /></label>
+          <label
+            >端口<input
+              v-model.number="removeAuth.port"
+              type="number"
+              min="1"
+              max="65535"
+              required
+          /></label>
+        </div>
+        <div class="row fields">
+          <label>用户名<input v-model.trim="removeAuth.user" required /></label>
+          <label
+            >认证方式
+            <select v-model="removeAuth.authMode">
+              <option value="key">SSH 私钥</option>
+              <option value="password">密码登录</option>
+              <option value="agent">本机 SSH Agent</option>
+            </select>
+          </label>
+        </div>
+        <label v-if="removeAuth.authMode === 'key'"
+          >私钥
+          <div class="row">
+            <input
+              v-model.trim="removeAuth.key"
+              required
+              placeholder="选择本机私钥文件"
+            />
+            <button type="button" @click="pickRemoveKey">
+              <FolderOpen />选择
+            </button>
+          </div>
+        </label>
+        <label v-else-if="removeAuth.authMode === 'password'"
+          >登录密码
+          <input
+            v-model="removeAuth.secret"
+            type="password"
+            required
+            autocomplete="off"
+          />
+        </label>
+        <label v-if="removeAuth.authMode === 'key'"
+          >私钥口令
+          <input
+            v-model="removeAuth.secret"
+            type="password"
+            autocomplete="off"
+            placeholder="可选"
+          />
+        </label>
+      </div>
+      <div class="row dialog-actions">
+        <button
+          type="button"
+          autofocus
+          :disabled="busy"
+          @click="cancelRemoveGateway"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          class="dangerous"
+          :disabled="busy || !canRemoveAuth"
+          @click="confirmRemoveGateway"
+        >
+          {{ member ? "确认退出" : "确认删除" }}
+        </button>
+      </div>
     </dialog>
   </div>
 </template>
@@ -1560,7 +1794,7 @@ ul {
   color: var(--text);
 }
 .team dialog {
-  width: min(390px, 90vw);
+  width: min(460px, 90vw);
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line);
@@ -1573,5 +1807,13 @@ ul {
 }
 .dialog-actions {
   justify-content: flex-end;
+}
+.remove-auth {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+.remove-auth p {
+  margin: 0;
 }
 </style>

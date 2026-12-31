@@ -11,6 +11,7 @@ export interface GatewayProfile {
   deployServerId?: string;
   deployDir?: string;
   httpsPort?: number;
+  channel?: string;
 }
 export interface GatewayMember {
   id: string;
@@ -40,6 +41,7 @@ export interface GatewayStatus {
   servers: GatewayTarget[];
   sessions: GatewaySession[];
   error?: string;
+  appChannel?: string;
 }
 export interface GatewayDeployRequest {
   serverId: string;
@@ -59,4 +61,12 @@ export interface GatewayDeployRequest {
 export interface GatewayDeployResult {
   profile: GatewayProfile;
   steps: string[];
+}
+export interface GatewayRemoveDeployRequest {
+  host: string;
+  port: number;
+  user: string;
+  authMode: string;
+  key?: string;
+  secret?: string;
 }

@@ -30,6 +30,7 @@ type GatewayProfile struct {
 	DeployServerID string `json:"deployServerId,omitempty"`
 	DeployDir      string `json:"deployDir,omitempty"`
 	HTTPSPort      int    `json:"httpsPort,omitempty"`
+	Channel        string `json:"channel,omitempty"`
 }
 
 type GatewayStatus struct {
@@ -40,6 +41,7 @@ type GatewayStatus struct {
 	Servers    []gatewayTarget  `json:"servers"`
 	Sessions   []gatewaySession `json:"sessions"`
 	Error      string           `json:"error,omitempty"`
+	AppChannel string           `json:"appChannel"`
 }
 
 type gatewayMember struct {
@@ -76,6 +78,7 @@ type AccessPackage struct {
 	SSHFingerprint string `json:"sshFingerprint"`
 	Invite         string `json:"invite"`
 	MemberName     string `json:"memberName"`
+	Channel        string `json:"channel,omitempty"`
 }
 
 func (a *Application) loadGateway() (GatewayProfile, error) {

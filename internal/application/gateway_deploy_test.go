@@ -12,10 +12,16 @@ import (
 )
 
 func TestGatewayBootScript(t *testing.T) {
-	script := gatewayBootScript("/opt/serverbox-gateway")
+	script := gatewayBootScript("/opt/serverbox-gateway", gatewayEditionFor("release"))
 	for _, want := range []string{"systemctl enable docker", "serverbox-gateway.service", "@reboot", "/opt/serverbox-gateway"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("missing %q in %s", want, script)
+		}
+	}
+	dev := gatewayBootScript("/opt/serverbox-gateway-dev", gatewayEditionFor("dev"))
+	for _, want := range []string{"serverbox-gateway-dev.service", "/opt/serverbox-gateway-dev", "serverbox-gateway-dev"} {
+		if !strings.Contains(dev, want) {
+			t.Fatalf("missing %q in %s", want, dev)
 		}
 	}
 }

@@ -35,6 +35,7 @@ import type {
   GatewayStatus,
   GatewayDeployRequest,
   GatewayDeployResult,
+  GatewayRemoveDeployRequest,
   GatewayProfile,
   GatewayMember,
 } from "../types/gateway.ts";
@@ -126,11 +127,7 @@ export interface AppAPI {
   AlertCheck(id: string, kind: string): Promise<string[]>;
   ListProcesses(id: string): Promise<ProcessInfo[]>;
   ProcessArgs(id: string, pid: number, stamp: string): Promise<string>;
-  ProcessDetail(
-    id: string,
-    pid: number,
-    stamp: string,
-  ): Promise<ProcessDetail>;
+  ProcessDetail(id: string, pid: number, stamp: string): Promise<ProcessDetail>;
   SignalProcess(
     id: string,
     process: ProcessInfo,
@@ -247,6 +244,8 @@ export interface AppAPI {
   GatewayDisable(memberID: string): Promise<Record<string, unknown>>;
   GatewayDelete(memberID: string): Promise<Record<string, unknown>>;
   GatewayEnable(memberID: string): Promise<void>;
+  GatewayRemove(uninstall: boolean): Promise<Server[]>;
+  GatewayRemoveDeploy(request: GatewayRemoveDeployRequest): Promise<Server[]>;
 }
 declare global {
   interface Window {

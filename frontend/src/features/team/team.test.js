@@ -35,6 +35,14 @@ test("团队网关页面可编译", () => {
   assert.match(descriptor.scriptSetup.content, /GatewayDeploy/);
   assert.match(descriptor.template.content, /GatewayDisable/);
   assert.match(descriptor.scriptSetup.content, /GatewayDelete/);
+  assert.match(descriptor.scriptSetup.content, /GatewayRemove/);
+  assert.match(descriptor.scriptSetup.content, /GatewayRemoveDeploy/);
+  assert.match(descriptor.scriptSetup.content, /feedback\.value\?\.show/);
+  assert.doesNotMatch(descriptor.scriptSetup.content, /feedback\.show\(/);
+  assert.match(descriptor.template.content, /删除网关/);
+  assert.match(descriptor.template.content, /停止并删除服务器上的网关/);
+  assert.doesNotMatch(descriptor.template.content, /远程网关默认继续运行/);
+  assert.match(descriptor.template.content, /开发网关/);
   assert.match(descriptor.template.content, /删除/);
   assert.match(descriptor.template.content, /确认删除/);
   assert.match(descriptor.template.content, /<dialog/);

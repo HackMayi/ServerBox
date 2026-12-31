@@ -81,6 +81,9 @@ func (a *Application) GatewayImport(passphrase string) ([]Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := gatewayChannelMismatch(pkg.Profile.Channel); err != nil {
+		return nil, err
+	}
 	current, _ := a.loadGateway()
 	profile, err := protectGatewayProfile(pkg.Profile)
 	if err != nil {
@@ -199,7 +202,7 @@ func allowedGatewayDataFile(name string) bool {
 func validGatewayDir(dir string) string {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
-		dir = "/opt/serverbox-gateway"
+		dir = gatewayEditionForApp().Dir
 	}
 	if !strings.HasPrefix(dir, "/") || strings.Contains(dir, "..") || strings.ContainsAny(dir, "\r\n\t") {
 		return ""
@@ -309,7 +312,7 @@ func (a *Application) restoreGatewayData(current GatewayProfile, pkg gatewayBack
 	if temp {
 		defer a.Close(sid)
 	}
-	if _, err := a.sessionExecTimeout(sess, "cd "+shellQuote(dir)+" && (docker compose stop || docker-compose stop || docker stop serverbox-gateway) </dev/null", 2*time.Minute); err != nil {
+	if _, err := a.sessionExecTimeout(sess, "cd "+shellQuote(dir)+" && (docker compose stop || docker-compose stop || docker stop "+shellQuote(gatewayContainerName(pkg.Profile))+") </dev/null", 2*time.Minute); err != nil {
 		return fmt.Errorf("停止网关失败：%w", err)
 	}
 	if _, err := a.sessionExec(sess, "mkdir -p "+shellQuote(dir+"/data")); err != nil {
@@ -326,7 +329,11 @@ func (a *Application) restoreGatewayData(current GatewayProfile, pkg gatewayBack
 	}
 	env, err := a.downloadFile(sess, dir+"/gateway.env")
 	if err != nil {
-		env = []byte(fmt.Sprintf("SERVERBOX_GATEWAY_DATA=/data\nSERVERBOX_GATEWAY_HTTPS=:%d\nSERVERBOX_GATEWAY_SSH=:%d\nSERVERBOX_GATEWAY_NAME=%s\nSERVERBOX_GATEWAY_HOST=%s\nSERVERBOX_GATEWAY_ADMIN_TOKEN=%s\n", pkg.Profile.HTTPSPort, pkg.Profile.SSHPort, pkg.Profile.Name, pkg.Profile.SSHHost, pkg.Profile.AdminToken))
+		channel := reportedGatewayChannel(pkg.Profile.Channel)
+		if channel == "" {
+			channel = gatewayEditionForApp().Channel
+		}
+		env = []byte(fmt.Sprintf("SERVERBOX_GATEWAY_DATA=/data\nSERVERBOX_GATEWAY_HTTPS=:%d\nSERVERBOX_GATEWAY_SSH=:%d\nSERVERBOX_GATEWAY_NAME=%s\nSERVERBOX_GATEWAY_HOST=%s\nSERVERBOX_GATEWAY_ADMIN_TOKEN=%s\nSERVERBOX_GATEWAY_CHANNEL=%s\n", pkg.Profile.HTTPSPort, pkg.Profile.SSHPort, pkg.Profile.Name, pkg.Profile.SSHHost, pkg.Profile.AdminToken, channel))
 	} else {
 		env = []byte(replaceGatewayEnvToken(string(env), pkg.Profile.AdminToken))
 	}
@@ -336,7 +343,7 @@ func (a *Application) restoreGatewayData(current GatewayProfile, pkg gatewayBack
 	if _, err := a.sessionExec(sess, "chmod 600 "+shellQuote(dir+"/gateway.env")+" "+shellQuote(dir+"/data")+"/* 2>/dev/null || true"); err != nil {
 		return err
 	}
-	if _, err := a.sessionExecTimeout(sess, "cd "+shellQuote(dir)+" && (docker compose up -d || docker-compose up -d || docker start serverbox-gateway) </dev/null", 5*time.Minute); err != nil {
+	if _, err := a.sessionExecTimeout(sess, "cd "+shellQuote(dir)+" && (docker compose up -d || docker-compose up -d || docker start "+shellQuote(gatewayContainerName(pkg.Profile))+") </dev/null", 5*time.Minute); err != nil {
 		return fmt.Errorf("启动网关失败：%w", err)
 	}
 	profile := pkg.Profile

@@ -107,6 +107,37 @@ func (a *Application) resolveDeployTarget(req GatewayDeployRequest) (Server, err
 	return target, nil
 }
 
+func (a *Application) rememberManualDeploy(target Server, secret string) (Server, error) {
+	if target.Host == "" || target.User == "" {
+		return target, nil
+	}
+	list, err := a.Servers()
+	if err != nil {
+		return Server{}, err
+	}
+	for _, s := range list {
+		if !gatewayServer(s) && strings.EqualFold(s.Host, target.Host) && s.User == target.User && s.Port == target.Port {
+			if authMode(s) == "pass"+"word" && secret != "" {
+				_ = a.RememberLogin(s, secret)
+			}
+			return s, nil
+		}
+	}
+	if target.ID == "" || target.ID == "deploy-manual" {
+		target.ID = rand.Text()
+	}
+	if target.Name == "" {
+		target.Name = target.Host
+	}
+	if err := a.Save(append(list, target)); err != nil {
+		return Server{}, err
+	}
+	if authMode(target) == "pass"+"word" && secret != "" {
+		_ = a.RememberLogin(target, secret)
+	}
+	return target, nil
+}
+
 func (a *Application) emitGatewayDeploy(current string, steps []string, failed bool, errText string) {
 	if a.ctx == nil {
 		return
@@ -122,18 +153,7 @@ func (a *Application) emitGatewayDeploy(current string, steps []string, failed b
 }
 
 func (a *Application) GatewayDeploy(req GatewayDeployRequest) (GatewayDeployResult, error) {
-	if req.Name == "" {
-		req.Name = "ServerBox Gateway"
-	}
-	if req.Dir == "" {
-		req.Dir = "/opt/serverbox-gateway"
-	}
-	if req.HTTPSPort == 0 {
-		req.HTTPSPort = 8443
-	}
-	if req.SSHPort == 0 {
-		req.SSHPort = 2222
-	}
+	applyGatewayDeployDefaults(&req)
 	target, err := a.resolveDeployTarget(req)
 	if err != nil {
 		return GatewayDeployResult{}, err
@@ -204,7 +224,8 @@ func (a *Application) GatewayDeploy(req GatewayDeployRequest) (GatewayDeployResu
 	steps = append(steps, "已上传网关程序")
 	a.emitGatewayDeploy("正在写入网关配置", steps, false, "")
 	admin := rand.Text() + rand.Text()
-	env := fmt.Sprintf("SERVERBOX_GATEWAY_DATA=/data\nSERVERBOX_GATEWAY_HTTPS=:%d\nSERVERBOX_GATEWAY_SSH=:%d\nSERVERBOX_GATEWAY_NAME=%s\nSERVERBOX_GATEWAY_HOST=%s\nSERVERBOX_GATEWAY_ADMIN_TOKEN=%s\n", req.HTTPSPort, req.SSHPort, req.Name, req.SSHHost, admin)
+	edition := gatewayEditionForApp()
+	env := fmt.Sprintf("SERVERBOX_GATEWAY_DATA=/data\nSERVERBOX_GATEWAY_HTTPS=:%d\nSERVERBOX_GATEWAY_SSH=:%d\nSERVERBOX_GATEWAY_NAME=%s\nSERVERBOX_GATEWAY_HOST=%s\nSERVERBOX_GATEWAY_ADMIN_TOKEN=%s\nSERVERBOX_GATEWAY_CHANNEL=%s\n", req.HTTPSPort, req.SSHPort, req.Name, req.SSHHost, admin, edition.Channel)
 	if err := a.writeRemote(sess, req.Dir+"/gateway.env", env); err != nil {
 		return fail(err)
 	}
@@ -214,7 +235,7 @@ func (a *Application) GatewayDeploy(req GatewayDeployRequest) (GatewayDeployResu
 	compose := fmt.Sprintf(`services:
   gateway:
     image: alpine:3.21
-    container_name: serverbox-gateway
+    container_name: %s
     restart: unless-stopped
     command: ["/opt/gateway"]
     env_file: gateway.env
@@ -224,7 +245,7 @@ func (a *Application) GatewayDeploy(req GatewayDeployRequest) (GatewayDeployResu
     volumes:
       - ./gateway:/opt/gateway:ro
       - ./data:/data
-`, req.HTTPSPort, req.HTTPSPort, req.SSHPort, req.SSHPort)
+`, edition.Container, req.HTTPSPort, req.HTTPSPort, req.SSHPort, req.SSHPort)
 	if err := a.writeRemote(sess, req.Dir+"/compose.yaml", compose); err != nil {
 		return fail(err)
 	}
@@ -235,7 +256,7 @@ func (a *Application) GatewayDeploy(req GatewayDeployRequest) (GatewayDeployResu
 	}
 	steps = append(steps, "容器已启动")
 	a.emitGatewayDeploy("正在配置开机自启", steps, false, "")
-	bootOut, bootErr := a.sessionExecTimeout(sess, gatewayBootScript(req.Dir), 45*time.Second)
+	bootOut, bootErr := a.sessionExecTimeout(sess, gatewayBootScript(req.Dir, edition), 45*time.Second)
 	if bootErr != nil {
 		detail := strings.TrimSpace(bootOut)
 		if detail == "" {
@@ -250,9 +271,10 @@ func (a *Application) GatewayDeploy(req GatewayDeployRequest) (GatewayDeployResu
 		OK             bool   `json:"ok"`
 		Fingerprint    string `json:"fingerprint"`
 		SSHFingerprint string `json:"sshFingerprint"`
+		Channel        string `json:"channel"`
 	}
 	var last error
-	profile := GatewayProfile{Role: "admin", Name: req.Name, URL: req.URL, SSHHost: req.SSHHost, SSHPort: req.SSHPort, DeployServerID: target.ID, DeployDir: req.Dir, HTTPSPort: req.HTTPSPort}
+	profile := GatewayProfile{Role: "admin", Name: req.Name, URL: req.URL, SSHHost: req.SSHHost, SSHPort: req.SSHPort, DeployServerID: target.ID, DeployDir: req.Dir, HTTPSPort: req.HTTPSPort, Channel: edition.Channel}
 	for i := 0; i < 20; i++ {
 		time.Sleep(500 * time.Millisecond)
 		last = gatewayDo(profile, "", "GET", "/v1/health", nil, &health)
@@ -263,6 +285,9 @@ func (a *Application) GatewayDeploy(req GatewayDeployRequest) (GatewayDeployResu
 	if last != nil || !health.OK {
 		return fail(fmt.Errorf("网关健康检查失败，请确认成员访问地址能从本机访问：%v", last))
 	}
+	if err := gatewayChannelMismatch(health.Channel); err != nil {
+		return fail(err)
+	}
 	enc, err := protectLocal(admin)
 	if err != nil {
 		return fail(err)
@@ -272,6 +297,10 @@ func (a *Application) GatewayDeploy(req GatewayDeployRequest) (GatewayDeployResu
 	profile.AdminToken = enc
 	if err := a.saveGateway(profile); err != nil {
 		return fail(err)
+	}
+	if saved, err := a.rememberManualDeploy(target, req.Secret); err == nil && saved.ID != "" && saved.ID != profile.DeployServerID {
+		profile.DeployServerID = saved.ID
+		_ = a.saveGateway(profile)
 	}
 	steps = append(steps, "网关健康检查通过")
 	a.emitGatewayDeploy("部署完成", steps, false, "")
@@ -412,9 +441,11 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
-func gatewayBootScript(dir string) string {
+func gatewayBootScript(dir string, edition gatewayEdition) string {
 	return `set -e
 DIR=` + shellQuote(dir) + `
+UNIT_NAME=` + shellQuote(edition.Unit) + `
+MARKER=` + shellQuote(edition.Container) + `
 as_root() {
   if [ "$(id -u)" -eq 0 ]; then
     "$@"
@@ -430,11 +461,11 @@ if ! docker compose version >/dev/null 2>&1; then
 fi
 if command -v systemctl >/dev/null 2>&1; then
   as_root systemctl enable docker.service >/dev/null 2>&1 || as_root systemctl enable docker >/dev/null 2>&1 || true
-  UNIT=/etc/systemd/system/serverbox-gateway.service
+  UNIT=/etc/systemd/system/$UNIT_NAME
   TMP=$(mktemp)
   cat > "$TMP" <<EOF
 [Unit]
-Description=ServerBox Gateway
+Description=` + edition.Name + `
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
@@ -450,7 +481,7 @@ TimeoutStartSec=0
 [Install]
 WantedBy=multi-user.target
 EOF
-  if as_root cp "$TMP" "$UNIT" && as_root systemctl daemon-reload && as_root systemctl enable serverbox-gateway.service; then
+  if as_root cp "$TMP" "$UNIT" && as_root systemctl daemon-reload && as_root systemctl enable "$UNIT_NAME"; then
     rm -f "$TMP"
     echo systemd
     exit 0
@@ -458,7 +489,7 @@ EOF
   rm -f "$TMP"
 fi
 if command -v crontab >/dev/null 2>&1; then
-  (crontab -l 2>/dev/null | grep -v serverbox-gateway; echo "@reboot cd $DIR && $COMPOSE up -d >/dev/null 2>&1 # serverbox-gateway") | crontab -
+  (crontab -l 2>/dev/null | grep -v " # $MARKER$"; echo "@reboot cd $DIR && $COMPOSE up -d >/dev/null 2>&1 # $MARKER") | crontab -
   echo cron
   exit 0
 fi
