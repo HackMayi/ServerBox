@@ -21,12 +21,21 @@ export function buildInstaller(version, exe) {
     throw Error(
       "ISCC not found. Install Inno Setup 6/7 or set ISCC_PATH. No installer was run.",
     );
+  const dir = path.dirname(path.resolve(exe));
+  const gatewayAmd64 = path.join(dir, "serverbox-gateway-linux-amd64");
+  const gatewayArm64 = path.join(dir, "serverbox-gateway-linux-arm64");
+  if (!existsSync(gatewayAmd64) || !existsSync(gatewayArm64))
+    throw Error(
+      "Gateway binaries missing next to the desktop executable. No installer was run.",
+    );
   const result = spawnSync(
     compiler,
     [
       `/DProductVersion=${version}`,
       `/DProductExe=${exe}`,
-      `/DOutputDir=${path.dirname(path.resolve(exe))}`,
+      `/DProductGatewayAmd64=${gatewayAmd64}`,
+      `/DProductGatewayArm64=${gatewayArm64}`,
+      `/DOutputDir=${dir}`,
       path.join(root, "scripts", "installer.iss"),
     ],
     { stdio: "inherit" },

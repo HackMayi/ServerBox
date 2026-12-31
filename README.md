@@ -2,7 +2,7 @@
 
 ServerBox 是面向 Linux 服务器日常运维的 Windows 桌面客户端，将 SSH 终端、SFTP 文件管理、系统监控和常用管理操作集中在一个工作区中。
 
-项目采用 Go + Wails 构建桌面应用，前端使用 Vue 3 + TypeScript。当前版本为 `1.9.11`，仓库内的构建脚本面向 **Windows x64**。
+项目采用 Go + Wails 构建桌面应用，前端使用 Vue 3 + TypeScript。当前版本为 `1.9.12`，仓库内的构建脚本面向 **Windows x64**。
 
 ## 界面预览
 
@@ -68,7 +68,7 @@ npm run build
 脚本依次生成图标资源、构建前端并编译桌面程序。当前版本的输出文件为：
 
 ```text
-bin/github/1.9.11/ServerBox-1.9.11.exe
+bin/github/1.9.12/ServerBox-1.9.12.exe
 ```
 
 版本号从 `package.json` 读取。`npm run build:versioned` 与 `npm run build` 执行相同构建流程。
@@ -84,8 +84,8 @@ npm run release:pack
 当前版本的主要产物为：
 
 ```text
-bin/github/1.9.11/ServerBox-v1.9.11-windows-x64.zip
-bin/github/1.9.11/ServerBox-v1.9.11-windows-x64.zip.sha256
+bin/github/1.9.12/ServerBox-v1.9.12-windows-x64.zip
+bin/github/1.9.12/ServerBox-v1.9.12-windows-x64.zip.sha256
 ```
 
 ZIP 内的程序名为 `ServerBox.exe`。
@@ -99,8 +99,8 @@ npm run build:installer
 当前版本的主要产物为：
 
 ```text
-bin/github/1.9.11/ServerBox-v1.9.11-windows-x64-setup.exe
-bin/github/1.9.11/ServerBox-v1.9.11-windows-x64-setup.exe.sha256
+bin/github/1.9.12/ServerBox-v1.9.12-windows-x64-setup.exe
+bin/github/1.9.12/ServerBox-v1.9.12-windows-x64-setup.exe.sha256
 ```
 
 如需显式指定 Inno Setup 编译器，可设置 `ISCC_PATH`：
@@ -116,7 +116,7 @@ npm run build:installer
 npm run release:installer
 ```
 
-该 ZIP 包含 `ServerBox.exe` 和 `ServerBox-setup.exe`。安装程序默认安装到 `%LOCALAPPDATA%\Programs\ServerBox`，使用当前用户权限。安装或更新前请退出桌面窗口。Cursor 等客户端启动的 `ServerBox.exe --mcp` 可以保持运行；若旧程序仍被占用，安装程序会先改名再写入新文件。
+该 ZIP 包含 `ServerBox.exe` 和 `ServerBox-setup.exe`，以兼容现有自动更新校验。安装程序会同时写入 `serverbox-gateway-linux-amd64` 和 `serverbox-gateway-linux-arm64`。安装程序默认安装到 `%LOCALAPPDATA%\Programs\ServerBox`，使用当前用户权限。安装或更新前请退出桌面窗口。Cursor 等客户端启动的 `ServerBox.exe --mcp` 可以保持运行；若旧程序仍被占用，安装程序会先改名再写入新文件。
 
 ## 前端开发
 
@@ -268,7 +268,7 @@ ServerBox 自带本地 stdio MCP 服务。客户端启动同一个 Windows 可�
 4. 对方在自己的 ServerBox 中导入授权包后，即可经网关登录。
 5. 管理员点击 **禁用并断开** 后，对方无法新建连接，已有会话也会被网关关闭。点击 **删除** 会移除该成员及其设备，并立即断开其全部会话。
 
-授权包只包含网关地址、一次性邀请和证书指纹，不包含主机密码或管理员私钥。管理员或成员可在团队页用口令导出 `.sbgateway` 网关备份，到另一台电脑导入后即可继续管理或登录。若本机仍能 SSH 到部署主机，备份会带上网关数据；导入到新部署的网关时可恢复成员、授权和证书。网关不可用时，成员端不会回退为直连。部署需要目标机已安装 Docker，并会配置容器重启和开机自启；源码运行时可现场编译 Linux 网关，发布包会附带 `serverbox-gateway-linux-amd64` / `arm64`。
+授权包只包含网关地址、一次性邀请和证书指纹，不包含主机密码或管理员私钥。管理员或成员可在团队页用口令导出 `.sbgateway` 网关备份，到另一台电脑导入后即可继续管理或登录。若本机仍能 SSH 到部署主机，备份会带上网关数据；导入到新部署的网关时可恢复成员、授权和证书。网关不可用时，成员端不会回退为直连。部署需要目标机已安装 Docker，并会配置容器重启和开机自启；源码运行时可现场编译 Linux 网关；通过安装程序安装后，程序目录会带有 `serverbox-gateway-linux-amd64` / `arm64`。
 
 ## 项目结构
 

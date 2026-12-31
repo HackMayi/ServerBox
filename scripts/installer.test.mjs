@@ -40,6 +40,17 @@ test("installer is per-user and preserves profile data", () => {
   assert.match(source, /PrepareToInstall/);
   assert.match(source, /RenameFile\(Exe, Old\)/);
   assert.match(source, /DeinitializeSetup/);
+  assert.match(source, /ProductGatewayAmd64/);
+  assert.match(source, /ProductGatewayArm64/);
+});
+test("release zip stays compatible with the two-file updater", () => {
+  const source = readFileSync(new URL("./build.mjs", import.meta.url), "utf8");
+  assert.match(source, /ServerBox\.exe/);
+  assert.match(source, /ServerBox-setup\.exe/);
+  assert.doesNotMatch(
+    source,
+    /Destination \(Join-Path \$stage 'serverbox-gateway-linux-/,
+  );
 });
 test("release workflow requests installer and uploads exact current-version artifacts", () => {
   const source = readFileSync(

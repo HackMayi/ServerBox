@@ -78,16 +78,10 @@ if (release) {
   const copySetup = setup
     ? `Copy-Item -LiteralPath ${quote(setup)} -Destination (Join-Path $stage 'ServerBox-setup.exe');`
     : "";
-  const copyGateway = ["amd64", "arm64"]
-    .map(
-      (arch) =>
-        `Copy-Item -LiteralPath ${quote(path.join(bin, `serverbox-gateway-linux-${arch}`))} -Destination (Join-Path $stage 'serverbox-gateway-linux-${arch}');`,
-    )
-    .join(" ");
   run("powershell.exe", [
     "-NoProfile",
     "-Command",
-    `$ErrorActionPreference='Stop'; $stage=Join-Path ([IO.Path]::GetTempPath()) ('ServerBox-package-'+[guid]::NewGuid()); New-Item -ItemType Directory -Path $stage | Out-Null; try {Copy-Item -LiteralPath ${quote(exe)} -Destination (Join-Path $stage 'ServerBox.exe'); ${copySetup} ${copyGateway} Compress-Archive -Path (Join-Path $stage '*') -DestinationPath ${quote(zip)} -Force} finally {Remove-Item -LiteralPath $stage -Recurse -Force}`,
+    `$ErrorActionPreference='Stop'; $stage=Join-Path ([IO.Path]::GetTempPath()) ('ServerBox-package-'+[guid]::NewGuid()); New-Item -ItemType Directory -Path $stage | Out-Null; try {Copy-Item -LiteralPath ${quote(exe)} -Destination (Join-Path $stage 'ServerBox.exe'); ${copySetup} Compress-Archive -Path (Join-Path $stage '*') -DestinationPath ${quote(zip)} -Force} finally {Remove-Item -LiteralPath $stage -Recurse -Force}`,
   ]);
   const hash = createHash("sha256").update(readFileSync(zip)).digest("hex");
   writeFileSync(zip + ".sha256", `${hash}  ${path.basename(zip)}\n`);

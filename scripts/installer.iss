@@ -4,6 +4,12 @@
 #ifndef ProductExe
   #error ProductExe must be provided by build.mjs
 #endif
+#ifndef ProductGatewayAmd64
+  #error ProductGatewayAmd64 must be provided by build.mjs
+#endif
+#ifndef ProductGatewayArm64
+  #error ProductGatewayArm64 must be provided by build.mjs
+#endif
 
 [Setup]
 AppId={{314773F3-41B1-42ED-96BF-C5841D8A1840}
@@ -31,6 +37,8 @@ SetupLogging=yes
 
 [Files]
 Source: "{#ProductExe}"; DestDir: "{app}"; DestName: "ServerBox.exe"; Flags: ignoreversion
+Source: "{#ProductGatewayAmd64}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ProductGatewayArm64}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; Flags: unchecked
